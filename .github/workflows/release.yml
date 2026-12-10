@@ -1,0 +1,64 @@
+name: Release macOS Universal Build
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build Universal macOS App, ZIP & DMG
+        run: |
+          chmod +x scripts/package_dmg.sh
+          ./scripts/package_dmg.sh
+
+      - name: Compute release metadata
+        id: meta
+        run: |
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" macos/Info.plist)
+          ZIP_FILE="build/7note-v${VERSION}-universal.zip"
+          DMG_FILE="build/7note-v${VERSION}-universal.dmg"
+          SHA256=$(shasum -a 256 "$ZIP_FILE" | awk '{print $1}')
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "zip_file=$ZIP_FILE" >> "$GITHUB_OUTPUT"
+          echo "dmg_file=$DMG_FILE" >> "$GITHUB_OUTPUT"
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "7note v${{ steps.meta.outputs.version }}"
+          body: |
+            ## 7note v${{ steps.meta.outputs.version }} (macOS Universal · Apple Silicon & Intel)
+
+            写字，本该如此轻盈。 / *Writing, effortlessly light.*
+
+            ### 安装方式 / Installation
+            1. 下载下方 `7note-v${{ steps.meta.outputs.version }}-universal.dmg`，打开后将 `7note.app` 拖入 `Applications`。
+            2. 首次打开如 macOS 提示「无法验证开发者」，在终端执行一次：
+               ```bash
+               xattr -cr /Applications/7note.app
+               ```
+            3. 后续版本支持在应用内 **「7note → 检查更新」** 一键自动下载更新并重启。
+
+            ---
+            - Auto-update ZIP `SHA256: ${{ steps.meta.outputs.sha256 }}`
+          files: |
+            ${{ steps.meta.outputs.dmg_file }}
+            ${{ steps.meta.outputs.zip_file }}

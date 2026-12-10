@@ -295,7 +295,8 @@ final class WebBridge: NSObject, WKScriptMessageHandler {
             let optsDict = (dict["options"] as? [String: Any]) ?? [:]
             let options = DocxExportOptions(
                 firstLineIndent: (optsDict["firstLineIndent"] as? Bool) ?? false,
-                stripColors: (optsDict["stripColors"] as? Bool) ?? false
+                stripColors: (optsDict["stripColors"] as? Bool) ?? false,
+                remoteHostId: dict["remoteHostId"] as? String
             )
             ensureDefaultDocxDirectory { docxDir in
                 self.presentExportDocxPanel(
@@ -351,6 +352,174 @@ final class WebBridge: NSObject, WKScriptMessageHandler {
                 if let err = errorMsg { res["error"] = err }
                 self.reply(callbackId, result: res)
             }
+
+        // MARK: Remote SSH Bridge Actions (all async on background queue)
+        case "sshListHosts":
+            DispatchQueue.global(qos: .userInitiated).async {
+                let hosts = SSHManager.shared.listHosts()
+                DispatchQueue.main.async { self.reply(callbackId, result: hosts) }
+            }
+
+        case "sshSaveHost":
+            if let dict = payload as? [String: Any] {
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let saved = SSHManager.shared.saveCustomHost(dict)
+                    let hosts = SSHManager.shared.listHosts()
+                    DispatchQueue.main.async {
+                        self.reply(callbackId, result: ["ok": true, "hostId": saved.id, "hosts": hosts])
+                    }
+                }
+            } else {
+                reply(callbackId, result: ["ok": false])
+            }
+
+        case "sshRemoveHost":
+            if let id = (payload as? [String: Any])?["hostId"] as? String {
+                DispatchQueue.global(qos: .userInitiated).async {
+                    SSHManager.shared.removeCustomHost(id: id)
+                    let hosts = SSHManager.shared.listHosts()
+                    DispatchQueue.main.async { self.reply(callbackId, result: ["ok": true, "hosts": hosts]) }
+                }
+            } else {
+                reply(callbackId, result: ["ok": false])
+            }
+
+        case "sshTogglePin":
+            if let dict = payload as? [String: Any],
+               let hostId = dict["hostId"] as? String,
+               let dirPath = dict["dirPath"] as? String {
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let pins = SSHManager.shared.togglePinnedDir(hostId: hostId, dirPath: dirPath)
+                    DispatchQueue.main.async { self.reply(callbackId, result: ["ok": true, "pinnedDirs": pins]) }
+                }
+            } else {
+                reply(callbackId, result: ["ok": false])
+            }
+
+        case "sshConnect":
+            if let dict = payload as? [String: Any], let hostId = dict["hostId"] as? String {
+                let password = dict["password"] as? String
+                let saveToKeychain = (dict["saveToKeychain"] as? Bool) ?? false
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let res = SSHManager.shared.connect(hostId: hostId, password: password, saveToKeychain: saveToKeychain)
+                    DispatchQueue.main.async { self.reply(callbackId, result: res) }
+                }
+            } else {
+                reply(callbackId, result: ["connected": false, "error": "缺少主机 ID"])
+            }
+
+        case "sshDisconnect":
+            if let hostId = (payload as? [String: Any])?["hostId"] as? String {
+                DispatchQueue.global(qos: .userInitiated).async {
+                    SSHManager.shared.disconnect(hostId: hostId)
+                    DispatchQueue.main.async { self.reply(callbackId, result: ["ok": true]) }
+                }
+            } else {
+                reply(callbackId, result: ["ok": false])
+            }
+
+        case "sshListDir":
+            if let dict = payload as? [String: Any],
+               let hostId = dict["hostId"] as? String {
+                let path = (dict["path"] as? String) ?? "~"
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let res = SSHManager.shared.listDirectory(hostId: hostId, remotePath: path)
+                    DispatchQueue.main.async { self.reply(callbackId, result: res) }
+                }
+            } else {
+                reply(callbackId, result: ["ok": false, "error": "参数不完整"])
+            }
+
+        case "sshReadFile":
+            if let dict = payload as? [String: Any],
+               let hostId = dict["hostId"] as? String,
+               let path = dict["path"] as? String {
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let res = SSHManager.shared.readRemoteFile(hostId: hostId, remotePath: path)
+                    DispatchQueue.main.async { self.reply(callbackId, result: res) }
+                }
+            } else {
+                reply(callbackId, result: ["ok": false, "error": "参数不完整"])
+            }
+
+        case "sshStatFile":
+            if let dict = payload as? [String: Any],
+               let hostId = dict["hostId"] as? String,
+               let path = dict["path"] as? String {
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let res = SSHManager.shared.statRemoteFile(hostId: hostId, remotePath: path)
+                    DispatchQueue.main.async { self.reply(callbackId, result: res) }
+                }
+            } else {
+                reply(callbackId, result: ["ok": false])
+            }
+
+        case "sshWriteFile":
+            if let dict = payload as? [String: Any],
+               let hostId = dict["hostId"] as? String,
+               let path = dict["path"] as? String,
+               let content = dict["content"] as? String {
+                let expectedMtime = dict["expectedMtime"] as? Int
+                let force = (dict["force"] as? Bool) ?? false
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let res = SSHManager.shared.writeRemoteFile(
+                        hostId: hostId,
+                        remotePath: path,
+                        content: content,
+                        expectedMtime: expectedMtime,
+                        force: force
+                    )
+                    DispatchQueue.main.async { self.reply(callbackId, result: res) }
+                }
+            } else {
+                reply(callbackId, result: ["saved": false, "error": "参数不完整"])
+            }
+
+        case "sshCreateFile":
+            if let dict = payload as? [String: Any],
+               let hostId = dict["hostId"] as? String,
+               let dirPath = dict["dirPath"] as? String,
+               let fileName = dict["fileName"] as? String {
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let res = SSHManager.shared.createRemoteFile(hostId: hostId, dirPath: dirPath, fileName: fileName)
+                    DispatchQueue.main.async { self.reply(callbackId, result: res) }
+                }
+            } else {
+                reply(callbackId, result: ["ok": false, "error": "参数不完整"])
+            }
+
+        case "checkUpdates":
+            UpdateManager.shared.checkForUpdates { [weak self] res in
+                DispatchQueue.main.async {
+                    self?.reply(callbackId, result: res)
+                }
+            }
+
+        case "installUpdate":
+            if let dict = payload as? [String: Any],
+               let downloadUrl = dict["downloadUrl"] as? String {
+                let sha256 = dict["sha256"] as? String
+                let htmlUrl = dict["htmlUrl"] as? String
+                UpdateManager.shared.downloadAndInstall(
+                    downloadURLString: downloadUrl,
+                    expectedSha256: sha256,
+                    htmlURLString: htmlUrl,
+                    onProgress: { [weak self] ratio in
+                        self?.sendCommand(type: "updateProgress", payload: ratio)
+                    },
+                    completion: { [weak self] res in
+                        DispatchQueue.main.async {
+                            self?.reply(callbackId, result: res)
+                        }
+                    }
+                )
+            } else {
+                reply(callbackId, result: ["ok": false, "error": "缺少下载地址"])
+            }
+
+        case "cancelUpdate":
+            UpdateManager.shared.cancelDownload()
+            reply(callbackId, result: ["ok": true])
 
         default:
             reply(callbackId, result: NSNull())

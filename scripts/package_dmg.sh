@@ -62,7 +62,13 @@ if [ -d "/Applications/$APP_NAME.app" ]; then
   cp -R "$APP_BUNDLE" "/Applications/$APP_NAME.app"
 fi
 
-echo "==> [5/5] Creating compressed DMG installer..."
+echo "==> [5/6] Creating Universal ZIP archive (for in-app auto-update)..."
+ZIP_PATH="$BUILD_DIR/${APP_NAME}-v${VERSION}-universal.zip"
+rm -f "$ZIP_PATH"
+ditto -c -k --sequesterRsrc --keepParent "$APP_BUNDLE" "$ZIP_PATH"
+ZIP_SHA256="$(shasum -a 256 "$ZIP_PATH" | awk '{print $1}')"
+
+echo "==> [6/6] Creating compressed DMG installer..."
 rm -rf "$STAGE_DIR" "$DMG_PATH"
 mkdir -p "$STAGE_DIR"
 cp -R "$APP_BUNDLE" "$STAGE_DIR/"
@@ -88,6 +94,8 @@ hdiutil create \
 rm -rf "$STAGE_DIR"
 
 echo ""
+echo "Universal ZIP ready: $ZIP_PATH"
+echo "ZIP SHA-256: $ZIP_SHA256"
 echo "Universal DMG ready: $DMG_PATH"
 lipo -info "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
-ls -lh "$DMG_PATH"
+ls -lh "$ZIP_PATH" "$DMG_PATH"

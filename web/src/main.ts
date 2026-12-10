@@ -15,7 +15,10 @@ import type {
   NoteTab,
   OutlineItem,
   PersistedSession,
+  SSHDirEntry,
+  SSHHostInfo,
   ThemeId,
+  UpdateCheckResult,
 } from './types';
 
 const WELCOME_MD = `# 欢迎使用 7note
@@ -95,6 +98,25 @@ class SevenNoteApp {
   private findIndex = 0;
   private activeOutlineId = '';
 
+  // Remote SSH state
+  private sidebarSource: 'local' | 'remote' = 'local';
+  private sshHosts: SSHHostInfo[] = [];
+  private activeSshHostId: string | null = null;
+  private activeSshDir = '~';
+  private sshEntries: SSHDirEntry[] = [];
+  private sshPopoverOpen = false;
+  private sshModalMode: 'none' | 'add' | 'password' = 'none';
+  private pendingPwHostId: string | null = null;
+  private sshLoadingDir = false;
+  private liveWatchTabs = new Set<string>();
+  private liveWatchTimer: number | null = null;
+  private liveWatchPolling = false;
+
+  // Auto-update state
+  private pendingUpdate: UpdateCheckResult | null = null;
+  private updateModalOpen = false;
+  private updateDownloading = false;
+
   private mdEditor: MarkdownEditor;
   private saveSessionTimer: number | null = null;
   private autoSaveFileTimer: number | null = null;
@@ -164,6 +186,53 @@ class SevenNoteApp {
   private elToastAction = document.getElementById('toast-action') as HTMLButtonElement;
   private elModeRender = document.getElementById('mode-render')!;
   private elModeSource = document.getElementById('mode-source')!;
+
+  // Remote SSH DOM elements
+  private elSegSidebarSource = document.getElementById('seg-sidebar-source')!;
+  private elLocalFilesPane = document.getElementById('local-files-pane')!;
+  private elRemoteFilesPane = document.getElementById('remote-files-pane')!;
+  private elBtnSshHostPicker = document.getElementById('btn-ssh-host-picker') as HTMLButtonElement;
+  private elSshHostLed = document.getElementById('ssh-host-led')!;
+  private elSshHostLabel = document.getElementById('ssh-host-label')!;
+  private elBtnSshRefresh = document.getElementById('btn-ssh-refresh') as HTMLButtonElement;
+  private elBtnSshAdd = document.getElementById('btn-ssh-add') as HTMLButtonElement;
+  private elSshPinsRow = document.getElementById('ssh-pins-row')!;
+  private elSshPathBar = document.getElementById('ssh-path-bar')!;
+  private elBtnSshUp = document.getElementById('btn-ssh-up') as HTMLButtonElement;
+  private elSshCurPath = document.getElementById('ssh-cur-path')!;
+  private elBtnSshPinCur = document.getElementById('btn-ssh-pin-cur') as HTMLButtonElement;
+  private elBtnSshNewMd = document.getElementById('btn-ssh-new-md') as HTMLButtonElement;
+  private elSshTreeList = document.getElementById('ssh-tree-list')!;
+  private elSshHostPopover = document.getElementById('ssh-host-popover')!;
+  private elSshHostsList = document.getElementById('ssh-hosts-list')!;
+  private elBtnSshPopAdd = document.getElementById('btn-ssh-pop-add') as HTMLButtonElement;
+  private elSshModalOverlay = document.getElementById('ssh-modal-overlay')!;
+  private elSshModalTitle = document.getElementById('ssh-modal-title')!;
+  private elSshAddForm = document.getElementById('ssh-add-form') as HTMLFormElement;
+  private elSshInAlias = document.getElementById('ssh-in-alias') as HTMLInputElement;
+  private elSshInPort = document.getElementById('ssh-in-port') as HTMLInputElement;
+  private elSshInHost = document.getElementById('ssh-in-host') as HTMLInputElement;
+  private elSshInUser = document.getElementById('ssh-in-user') as HTMLInputElement;
+  private elSshInJump = document.getElementById('ssh-in-jump') as HTMLInputElement;
+  private elSshInDir = document.getElementById('ssh-in-dir') as HTMLInputElement;
+  private elSshInKey = document.getElementById('ssh-in-key') as HTMLInputElement;
+  private elSshInPw = document.getElementById('ssh-in-pw') as HTMLInputElement;
+  private elSshPwForm = document.getElementById('ssh-pw-form') as HTMLFormElement;
+  private elSshPwDesc = document.getElementById('ssh-pw-desc')!;
+  private elSshPwInput = document.getElementById('ssh-pw-input') as HTMLInputElement;
+  private elSshPwSave = document.getElementById('ssh-pw-save') as HTMLInputElement;
+  private elBtnLiveWatch = document.getElementById('btn-live-watch') as HTMLButtonElement;
+  private elLiveWatchLabel = document.getElementById('live-watch-label')!;
+  private elBtnCheckUpdates = document.getElementById('btn-check-updates') as HTMLButtonElement;
+  private elUpdateModalOverlay = document.getElementById('update-modal-overlay')!;
+  private elUpdateCurVer = document.getElementById('update-cur-ver')!;
+  private elUpdateNewVer = document.getElementById('update-new-ver')!;
+  private elUpdateNotes = document.getElementById('update-notes')!;
+  private elUpdateProgressWrap = document.getElementById('update-progress-wrap')!;
+  private elUpdateProgressBar = document.getElementById('update-progress-bar')!;
+  private elUpdateProgressText = document.getElementById('update-progress-text')!;
+  private elBtnUpdateInstall = document.getElementById('btn-update-install') as HTMLButtonElement;
+  private elBtnUpdateLater = document.getElementById('btn-update-later') as HTMLButtonElement;
 
   constructor() {
     if (isNativeApp()) {
@@ -241,6 +310,7 @@ class SevenNoteApp {
           savedContent,
           isDraft: savedTab.isDraft,
           scrollTop: 0,
+          remote: savedTab.remote ?? null,
         });
       }
 
@@ -264,6 +334,8 @@ class SevenNoteApp {
     this.applyImmersiveState();
     this.loadActiveTabIntoEditor();
     this.renderChrome();
+    this.startLiveWatchLoop();
+    this.scheduleSilentUpdateCheck();
     nativeBridge.notifyReady();
   }
 
@@ -312,7 +384,8 @@ class SevenNoteApp {
     const tab = this.getActiveTab();
     if (!tab) return;
 
-    this.mdEditor.setBaseDir(this.dirOf(tab.filePath));
+    this.mdEditor.setRemoteHost(tab.remote?.hostId ?? null);
+    this.mdEditor.setBaseDir(this.dirOf(tab.remote ? tab.remote.remotePath : tab.filePath));
 
     if (this.viewMode === 'render') {
       this.elSourceEditor.classList.add('hidden');
@@ -332,6 +405,7 @@ class SevenNoteApp {
     this.elEditorScroll.scrollTop = tab.scrollTop;
     this.updateOutline();
     this.updateStatusBar();
+    this.updateLiveWatchUI();
     this.updateTableBar();
     this.applyFormatBarState();
     this.updateFormatBarState();
@@ -411,6 +485,7 @@ class SevenNoteApp {
         content: t.content,
         savedContent: t.savedContent,
         isDraft: t.isDraft,
+        remote: t.remote ?? null,
       })),
     };
     await nativeBridge.saveSession(session);
@@ -437,6 +512,7 @@ class SevenNoteApp {
     this.collapsedOutlineKeys.clear();
     this.loadActiveTabIntoEditor();
     this.renderChrome();
+    if (this.sidebarSource === 'remote') this.renderSshTree();
     this.scheduleSaveSession();
   }
 
@@ -459,6 +535,7 @@ class SevenNoteApp {
       }
     }
 
+    this.liveWatchTabs.delete(targetId);
     this.tabs.splice(idx, 1);
     if (this.tabs.length === 0) {
       const windowCount = await nativeBridge.getWindowCount();
@@ -475,6 +552,7 @@ class SevenNoteApp {
 
     this.loadActiveTabIntoEditor();
     this.renderChrome();
+    if (this.sidebarSource === 'remote') this.renderSshTree();
     this.scheduleSaveSession();
   }
 
@@ -501,6 +579,7 @@ class SevenNoteApp {
       content: tab.content,
       savedContent: tab.savedContent,
       isDraft: tab.isDraft,
+      remote: tab.remote ?? null,
     });
   }
 
@@ -518,6 +597,10 @@ class SevenNoteApp {
   }
 
   private async saveTab(tab: NoteTab, forceSaveAs: boolean): Promise<boolean> {
+    if (tab.remote && !forceSaveAs) {
+      return this.saveRemoteTab(tab, false);
+    }
+
     const suggestedName = tab.title.endsWith('.md') ? tab.title : `${tab.title}.md`;
     const result = await nativeBridge.saveFile({
       filePath: tab.filePath,
@@ -560,7 +643,8 @@ class SevenNoteApp {
     if (!tab) return;
 
     // Ensure rendered DOM reflects latest content even when exporting from source mode
-    this.mdEditor.setBaseDir(this.dirOf(tab.filePath));
+    this.mdEditor.setRemoteHost(tab.remote?.hostId ?? null);
+    this.mdEditor.setBaseDir(this.dirOf(tab.remote ? tab.remote.remotePath : tab.filePath));
     if (this.viewMode === 'source') {
       this.mdEditor.setMarkdown(tab.content);
     }
@@ -592,7 +676,8 @@ class SevenNoteApp {
     const tab = this.getActiveTab();
     if (!tab) return;
 
-    this.mdEditor.setBaseDir(this.dirOf(tab.filePath));
+    this.mdEditor.setRemoteHost(tab.remote?.hostId ?? null);
+    this.mdEditor.setBaseDir(this.dirOf(tab.remote ? tab.remote.remotePath : tab.filePath));
     if (this.viewMode === 'source') {
       this.mdEditor.setMarkdown(tab.content);
     }
@@ -602,7 +687,8 @@ class SevenNoteApp {
     const result = await nativeBridge.exportDocx({
       docJSON,
       suggestedName: `${baseName}.docx`,
-      filePath: tab.filePath,
+      filePath: tab.remote ? tab.remote.remotePath : tab.filePath,
+      remoteHostId: tab.remote?.hostId ?? null,
       options: {
         firstLineIndent: this.docxFirstLineIndent,
         stripColors: this.docxStripColors,
@@ -693,6 +779,7 @@ class SevenNoteApp {
     }
     this.loadActiveTabIntoEditor();
     this.renderChrome();
+    if (this.sidebarSource === 'remote') this.renderSshTree();
     this.scheduleSaveSession();
   }
 
@@ -874,6 +961,8 @@ class SevenNoteApp {
     this.syncFormatPainterUI();
     this.updateOutline();
     this.updateStatusBar();
+    this.updateLiveWatchUI();
+    this.renderSshHostBar();
     this.selectSettingsTab(this.activeSettingsTab);
     if (this.nativeSettings) {
       this.renderNativeSettings(this.nativeSettings);
@@ -1038,16 +1127,8 @@ class SevenNoteApp {
     document.body.setAttribute('data-font-size', this.fontSize);
     document.body.setAttribute('data-editor-width', this.editorWidth);
     document.querySelectorAll<HTMLButtonElement>('#seg-language button').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const val = btn.dataset.language as AppLanguage | undefined;
-        if (!val || val === this.language) return;
-        this.language = val;
-        this.applyLanguage();
-        this.scheduleSaveSession();
-        nativeBridge.broadcastPrefs({ language: val });
-      });
+      btn.classList.toggle('active', btn.dataset.language === this.language);
     });
-
     document.querySelectorAll<HTMLButtonElement>('#seg-font-size button').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.fontSize === this.fontSize);
     });
@@ -1217,10 +1298,17 @@ class SevenNoteApp {
       el.className = `tab-item${isActive ? ' active' : ''}`;
       el.role = 'tab';
       el.dataset.tabId = tab.id;
-      el.title = this.tabs.length > 1 ? `${tab.filePath || tab.title}（拖出标签栏可打开新窗口）` : tab.filePath || tab.title;
+      const tooltipPath = tab.remote
+        ? `SSH ${tab.remote.hostAlias}:${tab.remote.remotePath}`
+        : tab.filePath || tab.title;
+      el.title = this.tabs.length > 1 ? `${tooltipPath}（拖出标签栏可打开新窗口）` : tooltipPath;
 
       const indicator = dirty ? `<span class="tab-dot" title="未保存"></span>` : ICON_FILE;
-      el.innerHTML = `${indicator}<span class="tab-title"></span><button class="tab-close" title="关闭标签 (⌘W)">${ICON_CLOSE}</button>`;
+      const remoteBadge = tab.remote ? `<span class="tab-remote-badge"></span>` : '';
+      el.innerHTML = `${indicator}${remoteBadge}<span class="tab-title"></span><button class="tab-close" title="关闭标签 (⌘W)">${ICON_CLOSE}</button>`;
+      if (tab.remote) {
+        el.querySelector('.tab-remote-badge')!.textContent = tab.remote.hostAlias;
+      }
       el.querySelector('.tab-title')!.textContent = tab.title;
 
       let suppressedClick = false;
@@ -1369,7 +1457,12 @@ class SevenNoteApp {
       label.textContent = tab.title;
       item.appendChild(label);
 
-      if (tab.isDraft) {
+      if (tab.remote) {
+        const badge = document.createElement('span');
+        badge.className = 'draft-badge';
+        badge.textContent = tab.remote.hostAlias;
+        item.appendChild(badge);
+      } else if (tab.isDraft) {
         const badge = document.createElement('span');
         badge.className = 'draft-badge';
         badge.textContent = '草稿';
@@ -1511,7 +1604,11 @@ class SevenNoteApp {
     const dirty = this.isDirty(tab);
 
     this.elStatusDot.classList.toggle('saved', !dirty && !tab.isDraft);
-    if (tab.filePath) {
+    if (tab.remote) {
+      this.elStatusPath.textContent = dirty
+        ? `SSH · ${tab.remote.hostAlias}:${tab.remote.remotePath} · ${this.t('status.unsaved')}`
+        : `SSH · ${tab.remote.hostAlias}:${tab.remote.remotePath} · ${this.t('status.saved')}`;
+    } else if (tab.filePath) {
       const compactPath = tab.filePath.replace(/^\/Users\/[^/]+/, '~');
       this.elStatusPath.textContent = dirty
         ? `${compactPath} · ${this.t('status.unsaved')}`
@@ -1519,6 +1616,7 @@ class SevenNoteApp {
     } else {
       this.elStatusPath.textContent = this.t('status.draft');
     }
+    this.updateLiveWatchUI();
     const words =
       this.viewMode === 'render'
         ? this.countWordsFromPlain(this.mdEditor.getPlainText())
@@ -1768,7 +1866,74 @@ class SevenNoteApp {
       if (this.exportPopoverOpen && !(e.target instanceof Element && e.target.closest('#export-popover, #btn-export'))) {
         this.toggleExportPopover(false);
       }
+      if (this.sshPopoverOpen && !(e.target instanceof Element && e.target.closest('#ssh-host-popover, #btn-ssh-host-picker'))) {
+        this.toggleSshHostPopover(false);
+      }
     });
+
+    // Remote SSH bindings
+    this.elSegSidebarSource.querySelectorAll<HTMLButtonElement>('[data-source]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const src = btn.dataset.source as 'local' | 'remote' | undefined;
+        if (src) this.setSidebarSource(src);
+      });
+    });
+    this.elBtnSshHostPicker.addEventListener('click', (e) => {
+      e.stopPropagation();
+      void this.toggleSshHostPopover();
+    });
+    this.elBtnSshRefresh.addEventListener('click', () => {
+      if (this.activeSshHostId) {
+        void this.loadSshDirectory(this.activeSshDir);
+      } else {
+        void this.refreshSshHosts();
+      }
+    });
+    this.elBtnSshAdd.addEventListener('click', () => this.openSshAddModal());
+    this.elBtnSshPopAdd.addEventListener('click', () => {
+      this.toggleSshHostPopover(false);
+      this.openSshAddModal();
+    });
+    this.elBtnSshUp.addEventListener('click', () => {
+      if (!this.activeSshHostId) return;
+      const parent = this.parentRemoteDir(this.activeSshDir);
+      void this.loadSshDirectory(parent);
+    });
+    this.elBtnSshPinCur.addEventListener('click', () => {
+      if (!this.activeSshHostId) return;
+      void this.togglePinCurrentSshDir();
+    });
+    this.elBtnSshNewMd.addEventListener('click', () => {
+      if (!this.activeSshHostId) return;
+      void this.createNewRemoteMarkdown();
+    });
+    document.getElementById('btn-ssh-modal-close')!.addEventListener('click', () => this.closeSshModal());
+    document.getElementById('btn-ssh-add-cancel')!.addEventListener('click', () => this.closeSshModal());
+    document.getElementById('btn-ssh-pw-cancel')!.addEventListener('click', () => this.closeSshModal());
+    this.elSshModalOverlay.addEventListener('mousedown', (e) => {
+      if (e.target === this.elSshModalOverlay) this.closeSshModal();
+    });
+    this.elSshAddForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      void this.submitSshAddForm();
+    });
+    this.elSshPwForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      void this.submitSshPwForm();
+    });
+    this.elBtnLiveWatch.addEventListener('click', () => this.toggleLiveWatch());
+
+    // Auto-update & About GitHub bindings
+    this.elBtnCheckUpdates.addEventListener('click', () => void this.checkForUpdates(true));
+    document.getElementById('btn-open-github')!.addEventListener('click', () => {
+      nativeBridge.openExternalUrl('https://github.com/Z7777777ZZ/7note');
+    });
+    document.getElementById('btn-update-close')!.addEventListener('click', () => this.closeUpdateModal());
+    this.elBtnUpdateLater.addEventListener('click', () => this.closeUpdateModal());
+    this.elUpdateModalOverlay.addEventListener('mousedown', (e) => {
+      if (e.target === this.elUpdateModalOverlay) this.closeUpdateModal();
+    });
+    this.elBtnUpdateInstall.addEventListener('click', () => void this.startInstallUpdate());
     this.elModeRender.addEventListener('click', () => this.setViewMode('render'));
     this.elModeSource.addEventListener('click', () => this.setViewMode('source'));
 
@@ -1836,9 +2001,24 @@ class SevenNoteApp {
           this.closeTabContextMenu();
           return;
         }
+        if (this.updateModalOpen) {
+          e.preventDefault();
+          this.closeUpdateModal();
+          return;
+        }
         if (this.settingsOpen) {
           e.preventDefault();
           this.closeSettings();
+          return;
+        }
+        if (this.sshModalMode !== 'none') {
+          e.preventDefault();
+          this.closeSshModal();
+          return;
+        }
+        if (this.sshPopoverOpen) {
+          e.preventDefault();
+          this.toggleSshHostPopover(false);
           return;
         }
         if (this.themePopoverOpen) {
@@ -1928,6 +2108,706 @@ class SevenNoteApp {
     });
   }
 
+  // ==================== Remote SSH Workspace ====================
+
+  private setSidebarSource(source: 'local' | 'remote'): void {
+    const changed = this.sidebarSource !== source;
+    this.sidebarSource = source;
+    this.elSegSidebarSource.dataset.active = source;
+    this.elSegSidebarSource.querySelectorAll<HTMLButtonElement>('[data-source]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.source === source);
+    });
+    this.elLocalFilesPane.classList.toggle('hidden', source !== 'local');
+    this.elRemoteFilesPane.classList.toggle('hidden', source !== 'remote');
+    if (changed) {
+      const targetPane = source === 'local' ? this.elLocalFilesPane : this.elRemoteFilesPane;
+      targetPane.classList.remove('pane-enter');
+      void targetPane.offsetWidth;
+      targetPane.classList.add('pane-enter');
+    }
+    if (source === 'remote') {
+      void this.refreshSshHosts();
+    } else {
+      this.toggleSshHostPopover(false);
+    }
+  }
+
+  private async refreshSshHosts(): Promise<void> {
+    this.sshHosts = await nativeBridge.sshListHosts();
+    this.renderSshHostBar();
+    this.renderSshPins();
+    if (this.sshPopoverOpen) {
+      this.renderSshHostPopover();
+    }
+  }
+
+  private getActiveSshHost(): SSHHostInfo | null {
+    if (!this.activeSshHostId) return null;
+    return this.sshHosts.find((h) => h.id === this.activeSshHostId) ?? null;
+  }
+
+  private renderSshHostBar(): void {
+    const host = this.getActiveSshHost();
+    if (host) {
+      this.elSshHostLabel.textContent = host.alias;
+      this.elSshHostLed.classList.toggle('connected', host.connected);
+      this.elSshHostLed.classList.remove('connecting');
+    } else {
+      this.elSshHostLabel.textContent = this.t('ssh.selectHost');
+      this.elSshHostLed.classList.remove('connected', 'connecting');
+    }
+  }
+
+  private async toggleSshHostPopover(forceState?: boolean): Promise<void> {
+    const next = forceState ?? !this.sshPopoverOpen;
+    if (next) {
+      this.toggleThemePopover(false);
+      this.toggleExportPopover(false);
+      await this.refreshSshHosts();
+      this.renderSshHostPopover();
+      const rect = this.elBtnSshHostPicker.getBoundingClientRect();
+      this.elSshHostPopover.style.left = `${Math.max(10, rect.left)}px`;
+      this.elSshHostPopover.style.top = `${Math.min(window.innerHeight - 280, rect.bottom + 6)}px`;
+    }
+    this.sshPopoverOpen = next;
+    this.elSshHostPopover.classList.toggle('hidden', !next);
+  }
+
+  private renderSshHostPopover(): void {
+    this.elSshHostsList.innerHTML = '';
+    if (this.sshHosts.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'nav-empty';
+      empty.textContent = this.t('ssh.noHostHint');
+      this.elSshHostsList.appendChild(empty);
+      return;
+    }
+
+    for (const host of this.sshHosts) {
+      const row = document.createElement('div');
+      row.className = `ssh-host-row${host.id === this.activeSshHostId ? ' active' : ''}`;
+
+      const led = document.createElement('span');
+      led.className = `ssh-led${host.connected ? ' connected' : ''}`;
+      row.appendChild(led);
+
+      const meta = document.createElement('div');
+      meta.className = 'ssh-host-meta';
+      const name = document.createElement('div');
+      name.className = 'ssh-host-name';
+      name.textContent = host.alias;
+      const sub = document.createElement('div');
+      sub.className = 'ssh-host-sub';
+      const target = `${host.user ? `${host.user}@` : ''}${host.hostName}${host.port !== 22 ? `:${host.port}` : ''}`;
+      sub.textContent = host.proxyJump ? `${target} via ${host.proxyJump}` : target;
+      meta.appendChild(name);
+      meta.appendChild(sub);
+      row.appendChild(meta);
+
+      const badges = document.createElement('div');
+      badges.className = 'ssh-host-actions';
+      const tag = document.createElement('span');
+      tag.className = `ssh-host-tag${host.connected ? ' connected' : ''}`;
+      tag.textContent = host.connected ? this.t('ssh.connected') : host.source === 'ssh_config' ? 'config' : 'custom';
+      badges.appendChild(tag);
+
+      if (host.connected) {
+        const disc = document.createElement('button');
+        disc.type = 'button';
+        disc.className = 'ssh-row-btn';
+        disc.title = '断开连接';
+        disc.innerHTML = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
+        disc.addEventListener('click', (e) => {
+          e.stopPropagation();
+          void this.disconnectSshHost(host);
+        });
+        badges.appendChild(disc);
+      } else if (host.source === 'custom') {
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'ssh-row-btn';
+        del.title = '删除主机';
+        del.innerHTML = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
+        del.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          const res = await nativeBridge.sshRemoveHost(host.id);
+          if (res.hosts) this.sshHosts = res.hosts;
+          if (this.activeSshHostId === host.id) {
+            this.activeSshHostId = null;
+            this.sshEntries = [];
+            this.elSshPathBar.classList.add('hidden');
+            this.elSshPinsRow.classList.add('hidden');
+            this.renderSshTree();
+          }
+          this.renderSshHostBar();
+          this.renderSshHostPopover();
+        });
+        badges.appendChild(del);
+      }
+
+      row.appendChild(badges);
+      row.addEventListener('click', () => {
+        void this.toggleSshHostPopover(false);
+        void this.connectToSshHost(host.id);
+      });
+      this.elSshHostsList.appendChild(row);
+    }
+  }
+
+  private async disconnectSshHost(host: SSHHostInfo): Promise<void> {
+    await nativeBridge.sshDisconnect(host.id);
+    this.showToast(this.t('ssh.disconnected', { host: host.alias }));
+    if (this.activeSshHostId === host.id) {
+      this.activeSshHostId = null;
+      this.sshEntries = [];
+      this.elSshPathBar.classList.add('hidden');
+      this.elSshPinsRow.classList.add('hidden');
+      this.renderSshTree();
+    }
+    await this.refreshSshHosts();
+  }
+
+  private async connectToSshHost(hostId: string, password?: string, saveToKeychain = true): Promise<void> {
+    const host = this.sshHosts.find((h) => h.id === hostId);
+    const alias = host?.alias || hostId;
+    this.activeSshHostId = hostId;
+    this.elSshHostLabel.textContent = alias;
+    this.elSshHostLed.classList.remove('connected');
+    this.elSshHostLed.classList.add('connecting');
+    this.showToast(this.t('ssh.connecting', { host: alias }));
+
+    const res = await nativeBridge.sshConnect({ hostId, password, saveToKeychain });
+    this.elSshHostLed.classList.remove('connecting');
+
+    if (res.needsPassword) {
+      this.openSshPasswordModal(hostId);
+      return;
+    }
+
+    if (!res.connected) {
+      this.elSshHostLed.classList.remove('connected');
+      this.showToast(this.t('ssh.connectFail', { err: res.error || 'Unknown error' }));
+      return;
+    }
+
+    await this.refreshSshHosts();
+    this.showToast(this.t('ssh.connectOk', { host: alias }));
+    const refreshed = this.getActiveSshHost();
+    const startDir =
+      refreshed?.defaultPath && refreshed.defaultPath !== '~'
+        ? refreshed.defaultPath
+        : res.homeDir || '~';
+    await this.loadSshDirectory(startDir);
+  }
+
+  private async loadSshDirectory(dirPath: string): Promise<void> {
+    if (!this.activeSshHostId || this.sshLoadingDir) return;
+    this.sshLoadingDir = true;
+    this.elBtnSshRefresh.classList.add('spinning');
+
+    const res = await nativeBridge.sshListDir(this.activeSshHostId, dirPath);
+    this.sshLoadingDir = false;
+    this.elBtnSshRefresh.classList.remove('spinning');
+
+    if (!res.ok) {
+      this.showToast(this.t('ssh.connectFail', { err: res.error || 'List failed' }));
+      return;
+    }
+
+    this.activeSshDir = res.path || dirPath;
+    this.sshEntries = res.entries || [];
+    this.elSshPathBar.classList.remove('hidden');
+    this.elSshCurPath.textContent = this.compactRemotePath(this.activeSshDir);
+    this.elSshCurPath.title = this.activeSshDir;
+    this.renderSshPins();
+    this.renderSshTree();
+  }
+
+  private parentRemoteDir(dirPath: string): string {
+    const clean = dirPath.replace(/\/+$/, '');
+    if (!clean || clean === '/' || clean === '~') return '/';
+    const idx = clean.lastIndexOf('/');
+    return idx <= 0 ? '/' : clean.slice(0, idx);
+  }
+
+  private compactRemotePath(path: string): string {
+    if (path.length <= 28) return path;
+    const parts = path.split('/').filter(Boolean);
+    if (parts.length <= 2) return path;
+    return `…/${parts.slice(-2).join('/')}`;
+  }
+
+  private renderSshPins(): void {
+    const host = this.getActiveSshHost();
+    const pins = host?.pinnedDirs || [];
+    const isPinnedCur = pins.includes(this.activeSshDir);
+    this.elBtnSshPinCur.classList.toggle('pinned', isPinnedCur);
+    this.elBtnSshPinCur.title = isPinnedCur ? '取消收藏当前目录' : '收藏当前目录';
+
+    this.elSshPinsRow.innerHTML = '';
+    if (!host || pins.length === 0) {
+      this.elSshPinsRow.classList.add('hidden');
+      return;
+    }
+    this.elSshPinsRow.classList.remove('hidden');
+    for (const dir of pins) {
+      const chip = document.createElement('div');
+      chip.className = `ssh-pin-chip${dir === this.activeSshDir ? ' active' : ''}`;
+      chip.title = dir;
+
+      const labelBtn = document.createElement('button');
+      labelBtn.type = 'button';
+      labelBtn.className = 'ssh-pin-jump';
+      const base = dir === '~' ? '~' : dir.split('/').filter(Boolean).pop() || '/';
+      labelBtn.innerHTML = `<svg class="ssh-pin-star" width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg><span></span>`;
+      labelBtn.querySelector('span')!.textContent = base;
+      labelBtn.addEventListener('click', () => void this.loadSshDirectory(dir));
+      chip.appendChild(labelBtn);
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'ssh-pin-del';
+      delBtn.title = '移除收藏';
+      delBtn.innerHTML = `<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
+      delBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        void this.togglePinSshDir(dir);
+      });
+      chip.appendChild(delBtn);
+
+      this.elSshPinsRow.appendChild(chip);
+    }
+  }
+
+  private async togglePinCurrentSshDir(): Promise<void> {
+    if (!this.activeSshDir) return;
+    await this.togglePinSshDir(this.activeSshDir);
+  }
+
+  private async togglePinSshDir(dirPath: string): Promise<void> {
+    if (!this.activeSshHostId || !dirPath) return;
+    const res = await nativeBridge.sshTogglePin(this.activeSshHostId, dirPath);
+    if (res.ok) {
+      const host = this.getActiveSshHost();
+      if (host && res.pinnedDirs) {
+        host.pinnedDirs = res.pinnedDirs;
+      }
+      this.renderSshPins();
+    }
+  }
+
+  private renderSshTree(): void {
+    this.elSshTreeList.innerHTML = '';
+    if (!this.activeSshHostId) {
+      const empty = document.createElement('div');
+      empty.className = 'nav-empty';
+      empty.textContent = this.t('ssh.noHostHint');
+      this.elSshTreeList.appendChild(empty);
+      return;
+    }
+
+    if (this.sshEntries.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'nav-empty';
+      empty.textContent = this.t('ssh.emptyDir');
+      this.elSshTreeList.appendChild(empty);
+      return;
+    }
+
+    const activeTab = this.getActiveTab();
+    for (const entry of this.sshEntries) {
+      const isActiveFile =
+        !entry.isDir &&
+        activeTab?.remote?.hostId === this.activeSshHostId &&
+        activeTab?.remote?.remotePath === entry.path;
+
+      const row = document.createElement('div');
+      row.className = `ssh-tree-item${entry.isDir ? ' is-dir' : ''}${isActiveFile ? ' active' : ''}`;
+      row.title = entry.path;
+
+      const icon = document.createElement('span');
+      icon.className = 'ssh-tree-icon';
+      icon.innerHTML = entry.isDir
+        ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`
+        : `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>`;
+      row.appendChild(icon);
+
+      const label = document.createElement('span');
+      label.className = 'nav-item-text';
+      label.textContent = entry.name;
+      row.appendChild(label);
+
+      row.addEventListener('click', () => {
+        if (entry.isDir) {
+          void this.loadSshDirectory(entry.path);
+        } else {
+          void this.openRemoteMarkdownFile(entry);
+        }
+      });
+      this.elSshTreeList.appendChild(row);
+    }
+  }
+
+  private async openRemoteMarkdownFile(entry: SSHDirEntry): Promise<void> {
+    if (!this.activeSshHostId) return;
+    const host = this.getActiveSshHost();
+    const hostAlias = host?.alias || this.activeSshHostId;
+
+    const existing = this.tabs.find(
+      (t) => t.remote?.hostId === this.activeSshHostId && t.remote?.remotePath === entry.path,
+    );
+    if (existing) {
+      this.selectTab(existing.id);
+      this.renderSshTree();
+      return;
+    }
+
+    const res = await nativeBridge.sshReadFile(this.activeSshHostId, entry.path);
+    if (!res.ok || typeof res.content !== 'string') {
+      this.showToast(this.t('ssh.connectFail', { err: res.error || 'Read failed' }));
+      return;
+    }
+
+    this.syncActiveTabContentFromEditor();
+    const remoteRef = {
+      hostId: this.activeSshHostId,
+      hostAlias,
+      remotePath: res.remotePath || entry.path,
+      mtime: res.mtime ?? 0,
+    };
+
+    const current = this.getActiveTab();
+    if (this.tabs.length === 1 && current.isDraft && !current.remote && current.content.trim() === '') {
+      current.title = res.title || entry.name;
+      current.filePath = null;
+      current.content = res.content;
+      current.savedContent = res.content;
+      current.isDraft = false;
+      current.remote = remoteRef;
+      this.activeTabId = current.id;
+    } else {
+      const tab: NoteTab = {
+        id: `tab_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        title: res.title || entry.name,
+        filePath: null,
+        content: res.content,
+        savedContent: res.content,
+        isDraft: false,
+        scrollTop: 0,
+        remote: remoteRef,
+      };
+      this.tabs.push(tab);
+      this.activeTabId = tab.id;
+    }
+
+    this.loadActiveTabIntoEditor();
+    this.renderChrome();
+    this.renderSshTree();
+    this.scheduleSaveSession();
+  }
+
+  private async saveRemoteTab(tab: NoteTab, force: boolean): Promise<boolean> {
+    if (!tab.remote) return false;
+    const res = await nativeBridge.sshWriteFile({
+      hostId: tab.remote.hostId,
+      path: tab.remote.remotePath,
+      content: tab.content,
+      expectedMtime: tab.remote.mtime,
+      force,
+    });
+
+    if (res.conflict) {
+      this.showToast(
+        this.t('ssh.saveConflictToast'),
+        this.t('ssh.forceOverwrite'),
+        () => void this.saveRemoteTab(tab, true),
+      );
+      return false;
+    }
+
+    if (!res.saved) {
+      this.showToast(this.t('ssh.connectFail', { err: res.error || 'Write failed' }));
+      return false;
+    }
+
+    tab.remote.mtime = res.mtime ?? tab.remote.mtime;
+    tab.savedContent = tab.content;
+    this.renderChrome();
+    this.updateStatusBar();
+    this.scheduleSaveSession();
+    this.showToast(this.t('ssh.savedRemote', { name: tab.title }));
+    return true;
+  }
+
+  private async createNewRemoteMarkdown(): Promise<void> {
+    if (!this.activeSshHostId) return;
+    const raw = window.prompt(this.t('ssh.newFilePrompt'), 'untitled.md');
+    if (!raw || !raw.trim()) return;
+    const res = await nativeBridge.sshCreateFile(this.activeSshHostId, this.activeSshDir, raw.trim());
+    if (!res.ok || !res.remotePath) {
+      this.showToast(this.t('ssh.connectFail', { err: res.error || 'Create failed' }));
+      return;
+    }
+    await this.loadSshDirectory(this.activeSshDir);
+    await this.openRemoteMarkdownFile({
+      name: res.title || raw.trim(),
+      path: res.remotePath,
+      isDir: false,
+      mtime: res.mtime ?? 0,
+    });
+  }
+
+  private openSshAddModal(): void {
+    this.sshModalMode = 'add';
+    this.elSshModalTitle.textContent = this.t('ssh.modalAddTitle');
+    this.elSshAddForm.classList.remove('hidden');
+    this.elSshPwForm.classList.add('hidden');
+    this.elSshAddForm.reset();
+    this.elSshInPort.value = '22';
+    this.elSshInDir.value = '~';
+    this.elSshModalOverlay.classList.remove('hidden');
+    this.elSshInAlias.focus();
+  }
+
+  private openSshPasswordModal(hostId: string): void {
+    const host = this.sshHosts.find((h) => h.id === hostId);
+    this.sshModalMode = 'password';
+    this.pendingPwHostId = hostId;
+    this.elSshModalTitle.textContent = this.t('ssh.modalPwTitle');
+    this.elSshPwDesc.textContent = host
+      ? `${host.alias} (${host.user ? `${host.user}@` : ''}${host.hostName})`
+      : hostId;
+    this.elSshPwInput.value = '';
+    this.elSshPwSave.checked = true;
+    this.elSshAddForm.classList.add('hidden');
+    this.elSshPwForm.classList.remove('hidden');
+    this.elSshModalOverlay.classList.remove('hidden');
+    this.elSshPwInput.focus();
+  }
+
+  private closeSshModal(): void {
+    this.sshModalMode = 'none';
+    this.pendingPwHostId = null;
+    this.elSshModalOverlay.classList.add('hidden');
+    this.elSshPwInput.value = '';
+    this.elSshInPw.value = '';
+  }
+
+  private async submitSshAddForm(): Promise<void> {
+    const alias = this.elSshInAlias.value.trim();
+    const hostName = this.elSshInHost.value.trim();
+    const user = this.elSshInUser.value.trim();
+    const port = Number(this.elSshInPort.value) || 22;
+    const proxyJump = this.elSshInJump.value.trim();
+    const defaultPath = this.elSshInDir.value.trim() || '~';
+    const identityFile = this.elSshInKey.value.trim();
+    const password = this.elSshInPw.value;
+
+    if (!alias || !hostName) return;
+
+    const res = await nativeBridge.sshSaveHost({
+      alias,
+      hostName,
+      user,
+      port,
+      proxyJump,
+      defaultPath,
+      identityFile,
+      password: password || undefined,
+    });
+    this.closeSshModal();
+    if (res.ok && res.hostId) {
+      if (res.hosts) this.sshHosts = res.hosts;
+      this.renderSshHostBar();
+      await this.connectToSshHost(res.hostId, password || undefined, Boolean(password));
+    }
+  }
+
+  private async submitSshPwForm(): Promise<void> {
+    const hostId = this.pendingPwHostId;
+    const pw = this.elSshPwInput.value;
+    const save = this.elSshPwSave.checked;
+    this.closeSshModal();
+    if (hostId && pw) {
+      await this.connectToSshHost(hostId, pw, save);
+    }
+  }
+
+  private updateLiveWatchUI(): void {
+    const tab = this.getActiveTab();
+    if (!tab?.remote) {
+      this.elBtnLiveWatch.classList.add('hidden');
+      this.elBtnLiveWatch.classList.remove('active');
+      return;
+    }
+    const enabled = this.liveWatchTabs.has(tab.id);
+    this.elBtnLiveWatch.classList.remove('hidden');
+    this.elBtnLiveWatch.classList.toggle('active', enabled);
+    this.elLiveWatchLabel.textContent = enabled ? this.t('ssh.liveWatchOn') : this.t('ssh.liveWatch');
+  }
+
+  private toggleLiveWatch(): void {
+    const tab = this.getActiveTab();
+    if (!tab?.remote) return;
+    if (this.liveWatchTabs.has(tab.id)) {
+      this.liveWatchTabs.delete(tab.id);
+    } else {
+      this.liveWatchTabs.add(tab.id);
+      void this.pollActiveRemoteTab();
+    }
+    this.updateLiveWatchUI();
+  }
+
+  private startLiveWatchLoop(): void {
+    if (this.liveWatchTimer) return;
+    this.liveWatchTimer = window.setInterval(() => {
+      void this.pollActiveRemoteTab();
+    }, 2500);
+  }
+
+  private async pollActiveRemoteTab(): Promise<void> {
+    if (this.liveWatchPolling) return;
+    const tab = this.getActiveTab();
+    if (!tab?.remote || !this.liveWatchTabs.has(tab.id)) return;
+
+    this.liveWatchPolling = true;
+    try {
+      const stat = await nativeBridge.sshStatFile(tab.remote.hostId, tab.remote.remotePath);
+      if (!stat.ok || typeof stat.mtime !== 'number') return;
+      if (stat.mtime <= tab.remote.mtime) return;
+
+      if (this.isDirty(tab)) {
+        tab.remote.mtime = stat.mtime;
+        this.showToast(
+          this.t('ssh.remoteConflictToast'),
+          this.t('ssh.reload'),
+          () => void this.reloadRemoteTab(tab),
+        );
+      } else {
+        await this.reloadRemoteTab(tab);
+      }
+    } finally {
+      this.liveWatchPolling = false;
+    }
+  }
+
+  private async reloadRemoteTab(tab: NoteTab): Promise<void> {
+    if (!tab.remote) return;
+    const res = await nativeBridge.sshReadFile(tab.remote.hostId, tab.remote.remotePath);
+    if (!res.ok || typeof res.content !== 'string') return;
+    tab.content = res.content;
+    tab.savedContent = res.content;
+    tab.remote.mtime = res.mtime ?? tab.remote.mtime;
+
+    if (tab.id === this.activeTabId) {
+      const scrollTop = this.elEditorScroll.scrollTop;
+      this.loadActiveTabIntoEditor();
+      this.elEditorScroll.scrollTop = scrollTop;
+    }
+    this.renderChrome();
+    this.showToast(this.t('ssh.remoteSynced'));
+  }
+
+  // ==================== Auto-Update (GitHub Releases) ====================
+
+  private scheduleSilentUpdateCheck(): void {
+    if (!isNativeApp()) return;
+    const key = 'sevenNote.lastAutoUpdateCheck';
+    const last = Number(localStorage.getItem(key) || '0');
+    const twelveHours = 12 * 60 * 60 * 1000;
+    if (Date.now() - last < twelveHours) return;
+    window.setTimeout(() => {
+      localStorage.setItem(key, String(Date.now()));
+      void this.checkForUpdates(false);
+    }, 4500);
+  }
+
+  private async checkForUpdates(manual: boolean): Promise<void> {
+    if (manual) {
+      this.elBtnCheckUpdates.disabled = true;
+      this.elBtnCheckUpdates.textContent = this.t('about.checking');
+    }
+    const res = await nativeBridge.checkUpdates();
+    if (manual) {
+      this.elBtnCheckUpdates.disabled = false;
+      this.elBtnCheckUpdates.textContent = this.t('about.checkUpdate');
+    }
+
+    if (!res.ok) {
+      if (manual) {
+        this.showToast(this.t('update.checkFailed', { err: res.error || 'Network error' }));
+      }
+      return;
+    }
+
+    if (res.hasUpdate && res.latestVersion) {
+      this.openUpdateModal(res);
+    } else if (manual) {
+      this.showToast(this.t('update.upToDate', { v: res.currentVersion || '1.0.0' }));
+    }
+  }
+
+  private openUpdateModal(info: UpdateCheckResult): void {
+    this.pendingUpdate = info;
+    this.updateModalOpen = true;
+    this.updateDownloading = false;
+    this.closeSettings();
+    this.elUpdateCurVer.textContent = `v${info.currentVersion || '1.0.0'}`;
+    this.elUpdateNewVer.textContent = `v${info.latestVersion || ''}`;
+    this.elUpdateNotes.textContent = (info.notes || '').trim() || this.t('update.noNotes');
+    this.elUpdateProgressWrap.classList.add('hidden');
+    this.elUpdateProgressBar.style.width = '0%';
+    this.elBtnUpdateInstall.disabled = false;
+    this.elBtnUpdateInstall.textContent = info.canAutoInstall ? this.t('update.install') : this.t('update.openPage');
+    this.elUpdateModalOverlay.classList.remove('hidden');
+  }
+
+  private closeUpdateModal(): void {
+    if (!this.updateModalOpen) return;
+    if (this.updateDownloading) {
+      void nativeBridge.cancelUpdate();
+      this.updateDownloading = false;
+    }
+    this.updateModalOpen = false;
+    this.elUpdateModalOverlay.classList.add('hidden');
+  }
+
+  private handleUpdateProgress(ratio: number): void {
+    const pct = Math.min(100, Math.max(0, Math.round(ratio * 100)));
+    this.elUpdateProgressBar.style.width = `${pct}%`;
+    this.elUpdateProgressText.textContent =
+      pct >= 100 ? this.t('update.installing') : this.t('update.downloading', { pct });
+  }
+
+  private async startInstallUpdate(): Promise<void> {
+    const info = this.pendingUpdate;
+    if (!info?.downloadUrl || this.updateDownloading) return;
+
+    this.updateDownloading = true;
+    this.elBtnUpdateInstall.disabled = true;
+    this.elUpdateProgressWrap.classList.remove('hidden');
+    this.elUpdateProgressBar.style.width = '4%';
+    this.elUpdateProgressText.textContent = this.t('update.downloading', { pct: 0 });
+
+    const res = await nativeBridge.installUpdate({
+      downloadUrl: info.downloadUrl,
+      sha256: info.sha256,
+      htmlUrl: info.htmlUrl,
+    });
+
+    this.updateDownloading = false;
+    if (res.restarting) {
+      this.elUpdateProgressBar.style.width = '100%';
+      this.elUpdateProgressText.textContent = this.t('update.installing');
+    } else if (res.openedBrowser) {
+      this.closeUpdateModal();
+    } else {
+      this.elBtnUpdateInstall.disabled = false;
+      this.elUpdateProgressWrap.classList.add('hidden');
+      this.showToast(this.t('update.installFailed', { err: res.error || 'Unknown error' }));
+    }
+  }
+
   private bindNativeCommands(): void {
     window.__sevenNoteCommand = (cmd: NativeCommand) => {
       switch (cmd.type) {
@@ -1959,6 +2839,14 @@ class SevenNoteApp {
           break;
         case 'openSettings':
           this.openSettings('appearance');
+          break;
+        case 'checkUpdates':
+          void this.checkForUpdates(true);
+          break;
+        case 'updateProgress':
+          if (typeof cmd.payload === 'number') {
+            this.handleUpdateProgress(cmd.payload);
+          }
           break;
         case 'toggleSidebar':
           this.toggleSidebar();

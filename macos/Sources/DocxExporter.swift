@@ -5,6 +5,7 @@ import ImageIO
 struct DocxExportOptions {
     var firstLineIndent: Bool = false
     var stripColors: Bool = false
+    var remoteHostId: String? = nil
 }
 
 /// Pure native Swift OOXML (.docx) generator.
@@ -737,7 +738,35 @@ final class DocxExporter {
             return normalizeImageForWord(data: data, ext: ext)
         }
 
-        // 2. localimg://file?path=...
+        // 2. remoteimg://file?host=<id>&path=<encodedPath>
+        if rawSrc.hasPrefix("remoteimg://"),
+           let comps = URLComponents(string: rawSrc),
+           let hostId = comps.queryItems?.first(where: { $0.name == "host" })?.value,
+           let p = comps.queryItems?.first(where: { $0.name == "path" })?.value,
+           let fetched = SSHManager.shared.fetchRemoteImageData(hostId: hostId, remotePath: p) {
+            return normalizeImageForWord(data: fetched.data, ext: fetched.ext)
+        }
+
+        // 3. Relative path inside a remote SSH document
+        if let remoteHost = options.remoteHostId, !remoteHost.isEmpty,
+           !rawSrc.hasPrefix("localimg://"), !rawSrc.hasPrefix("file://"),
+           !rawSrc.lowercased().hasPrefix("http://"), !rawSrc.lowercased().hasPrefix("https://") {
+            let decoded = rawSrc.removingPercentEncoding ?? rawSrc
+            let remotePath: String
+            if decoded.hasPrefix("/") {
+                remotePath = decoded
+            } else if let dir = baseDir, !dir.isEmpty {
+                remotePath = URL(fileURLWithPath: dir).appendingPathComponent(decoded).standardizedFileURL.path
+            } else {
+                return nil
+            }
+            if let fetched = SSHManager.shared.fetchRemoteImageData(hostId: remoteHost, remotePath: remotePath) {
+                return normalizeImageForWord(data: fetched.data, ext: fetched.ext)
+            }
+            return nil
+        }
+
+        // 4. localimg://file?path=...
         var filePath = rawSrc
         if rawSrc.hasPrefix("localimg://"),
            let comps = URLComponents(string: rawSrc),

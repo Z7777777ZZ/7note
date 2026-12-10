@@ -113,7 +113,14 @@
             <div id="outline-list" class="nav-list section-body"></div>
           </section>
 
-          <section class="sidebar-section">
+          <!-- Local / Remote Workspace Segmented Switch (Outline always stays above) -->
+          <div id="seg-sidebar-source" class="sidebar-source-seg" role="tablist" data-active="local">
+            <span class="source-seg-thumb" aria-hidden="true"></span>
+            <button type="button" class="source-seg-btn active" data-source="local" data-i18n="sidebar.localTab">本地草稿</button>
+            <button type="button" class="source-seg-btn" data-source="remote" data-i18n="sidebar.remoteTab">远程 SSH</button>
+          </div>
+
+          <section id="local-files-pane" class="sidebar-section">
             <button id="btn-toggle-files" class="section-header" type="button" aria-expanded="true">
               <span class="section-header-left">
                 <svg class="section-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -131,6 +138,53 @@
             </button>
             <div id="files-list" class="nav-list section-body"></div>
           </section>
+
+          <section id="remote-files-pane" class="sidebar-section remote-pane hidden">
+            <div class="ssh-host-bar">
+              <button id="btn-ssh-host-picker" class="ssh-host-trigger" type="button">
+                <span id="ssh-host-led" class="ssh-led"></span>
+                <span id="ssh-host-label" class="ssh-host-label" data-i18n="ssh.selectHost">选择 SSH 服务器</span>
+                <svg class="ssh-chevron" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </button>
+              <button id="btn-ssh-refresh" class="ssh-mini-btn" type="button" title="刷新目录">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 12a9 9 0 1 1-2.64-6.36" /><polyline points="21 3 21 9 15 9" />
+                </svg>
+              </button>
+              <button id="btn-ssh-add" class="ssh-mini-btn" type="button" title="添加 SSH 服务器">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+                  <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+                </svg>
+              </button>
+            </div>
+
+            <div id="ssh-pins-row" class="ssh-pins-row hidden"></div>
+
+            <div id="ssh-path-bar" class="ssh-path-bar hidden">
+              <button id="btn-ssh-up" class="ssh-path-btn" type="button" title="上级目录">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="15 18 9 12 15 6" />
+                </svg>
+              </button>
+              <span id="ssh-cur-path" class="ssh-cur-path">~</span>
+              <button id="btn-ssh-pin-cur" class="ssh-path-btn" type="button" title="收藏/取消收藏当前目录">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                </svg>
+              </button>
+              <button id="btn-ssh-new-md" class="ssh-path-btn" type="button" title="在当前目录新建 .md">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                  <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+                </svg>
+              </button>
+            </div>
+
+            <div id="ssh-tree-list" class="nav-list ssh-tree-list">
+              <div class="nav-empty" data-i18n="ssh.noHostHint">点击上方选择或添加 SSH 服务器</div>
+            </div>
+          </section>
         </div>
 
         <div class="sidebar-footer">
@@ -146,7 +200,7 @@
             <span>7note</span>
           </div>
           <div class="sidebar-footer-right">
-            <span class="brand-version">v0.8.0</span>
+            <span class="brand-version">v0.9.0</span>
             <button id="btn-sidebar-collapse" class="sidebar-collapse-btn" type="button" title="收起侧栏 (⌘\)" data-i18n-title="tip.collapseSidebar" aria-label="收起侧栏">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="15 18 9 12 15 6" />
@@ -279,6 +333,10 @@
             <span id="status-path" class="status-path"></span>
           </div>
           <div class="status-right">
+            <button id="btn-live-watch" class="live-watch-btn hidden" type="button" title="开启/关闭远端文件自动监听刷新">
+              <span class="live-watch-dot"></span>
+              <span id="live-watch-label" data-i18n="ssh.liveWatch">自动刷新</span>
+            </button>
             <span id="status-words" class="status-words">0 字</span>
             <div class="mode-switch" title="切换渲染 / 源码模式 (⌘/)">
               <button id="mode-render" class="mode-btn active" data-i18n="mode.render">渲染</button>
@@ -529,10 +587,158 @@
                 </svg>
               </div>
               <div class="about-name">7note</div>
-              <div id="about-version" class="about-version">版本 0.8.0</div>
+              <div id="about-version" class="about-version">版本 1.0.0</div>
               <p class="about-desc" data-i18n="about.tagline">写字，本该如此轻盈。</p>
+              <div class="about-actions">
+                <button id="btn-check-updates" class="pill-btn primary" type="button" data-i18n="about.checkUpdate">检查更新</button>
+                <button id="btn-open-github" class="pill-btn" type="button" data-i18n="about.github">GitHub 开源主页</button>
+              </div>
             </div>
           </section>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating SSH Host Picker Popover -->
+  <div id="ssh-host-popover" class="ssh-host-popover hidden" role="dialog" aria-label="SSH 服务器">
+    <div class="ssh-pop-header">
+      <span class="ssh-pop-title" data-i18n="ssh.hostsTitle">SSH 服务器</span>
+      <span class="ssh-pop-hint" data-i18n="ssh.hostsHint">自动读取 ~/.ssh/config</span>
+    </div>
+    <div id="ssh-hosts-list" class="ssh-hosts-list"></div>
+    <button id="btn-ssh-pop-add" class="ssh-pop-add-btn" type="button" data-i18n="ssh.addHost">+ 添加 SSH 主机</button>
+  </div>
+
+  <!-- Add SSH Host / Password Auth Modal -->
+  <div id="ssh-modal-overlay" class="settings-overlay hidden" role="dialog" aria-modal="true">
+    <div class="ssh-modal">
+      <div class="ssh-modal-header">
+        <div class="ssh-modal-title-group">
+          <span class="ssh-modal-icon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="3" width="20" height="7" rx="2" /><rect x="2" y="14" width="20" height="7" rx="2" />
+              <line x1="6" y1="6.5" x2="6.01" y2="6.5" /><line x1="6" y1="17.5" x2="6.01" y2="17.5" />
+            </svg>
+          </span>
+          <h3 id="ssh-modal-title" class="ssh-modal-title" data-i18n="ssh.modalAddTitle">添加 SSH 服务器</h3>
+        </div>
+        <button id="btn-ssh-modal-close" class="icon-btn icon-btn-sm" type="button" aria-label="关闭">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Form A: Add Host (macOS Grouped Inset Card) -->
+      <form id="ssh-add-form" class="ssh-form">
+        <div class="ssh-form-card">
+          <label class="ssh-row-field">
+            <span class="ssh-row-label">名称</span>
+            <input id="ssh-in-alias" type="text" placeholder="gpu-01" required />
+          </label>
+          <div class="ssh-row-field ssh-row-host-port">
+            <span class="ssh-row-label">主机</span>
+            <input id="ssh-in-host" type="text" placeholder="10.24.8.12 或域名" required />
+            <span class="ssh-port-colon">:</span>
+            <input id="ssh-in-port" class="ssh-port-input" type="number" value="22" min="1" max="65535" title="端口" />
+          </div>
+          <label class="ssh-row-field">
+            <span class="ssh-row-label">用户</span>
+            <input id="ssh-in-user" type="text" placeholder="root / ubuntu" required />
+          </label>
+          <label class="ssh-row-field">
+            <span class="ssh-row-label">密码</span>
+            <input id="ssh-in-pw" type="password" placeholder="免密登录可留空（加密存钥匙串）" autocomplete="off" />
+          </label>
+        </div>
+
+        <details class="ssh-advanced">
+          <summary class="ssh-advanced-summary">
+            <svg class="ssh-adv-chevron" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="9 6 15 12 9 18" />
+            </svg>
+            <span>高级选项（跳板机 / 私钥 / 默认目录）</span>
+          </summary>
+          <div class="ssh-form-card ssh-adv-card">
+            <label class="ssh-row-field">
+              <span class="ssh-row-label">跳板机</span>
+              <input id="ssh-in-jump" type="text" placeholder="ProxyJump，如 bastion 或 user@jump" />
+            </label>
+            <label class="ssh-row-field">
+              <span class="ssh-row-label">私钥</span>
+              <input id="ssh-in-key" type="text" placeholder="~/.ssh/id_ed25519" />
+            </label>
+            <label class="ssh-row-field">
+              <span class="ssh-row-label">目录</span>
+              <input id="ssh-in-dir" type="text" value="~" placeholder="~/projects" />
+            </label>
+          </div>
+        </details>
+
+        <div class="ssh-modal-actions">
+          <button id="btn-ssh-add-cancel" class="pill-btn" type="button" data-i18n="ssh.cancel">取消</button>
+          <button class="pill-btn primary" type="submit" data-i18n="ssh.connect">连接</button>
+        </div>
+      </form>
+
+      <!-- Form B: Password Prompt -->
+      <form id="ssh-pw-form" class="ssh-form hidden">
+        <div id="ssh-pw-desc" class="ssh-pw-desc"></div>
+        <div class="ssh-form-card">
+          <label class="ssh-row-field">
+            <span class="ssh-row-label">密码</span>
+            <input id="ssh-pw-input" type="password" placeholder="输入 SSH 登录密码" autocomplete="off" required />
+          </label>
+        </div>
+        <label class="ssh-check-row">
+          <input id="ssh-pw-save" type="checkbox" checked />
+          <span data-i18n="ssh.saveKeychain">保存到 macOS 钥匙串（安全加密）</span>
+        </label>
+        <div class="ssh-modal-actions">
+          <button id="btn-ssh-pw-cancel" class="pill-btn" type="button" data-i18n="ssh.cancel">取消</button>
+          <button class="pill-btn primary" type="submit" data-i18n="ssh.connect">连接</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Auto-Update Modal -->
+  <div id="update-modal-overlay" class="settings-overlay hidden" role="dialog" aria-modal="true">
+    <div class="ssh-modal update-modal">
+      <div class="ssh-modal-header">
+        <div class="ssh-modal-title-group">
+          <span class="ssh-modal-icon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+          </span>
+          <h3 class="ssh-modal-title" data-i18n="update.title">发现新版本</h3>
+        </div>
+        <button id="btn-update-close" class="icon-btn icon-btn-sm" type="button" aria-label="关闭">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+      <div class="update-body">
+        <div class="update-version-row">
+          <span id="update-cur-ver" class="update-ver-pill">v1.0.0</span>
+          <span class="update-ver-arrow">→</span>
+          <span id="update-new-ver" class="update-ver-pill latest">v1.0.1</span>
+        </div>
+        <pre id="update-notes" class="update-notes-box"></pre>
+        <div id="update-progress-wrap" class="update-progress-wrap hidden">
+          <div class="update-progress-track">
+            <div id="update-progress-bar" class="update-progress-bar"></div>
+          </div>
+          <div id="update-progress-text" class="update-progress-text"></div>
+        </div>
+        <div class="ssh-modal-actions">
+          <button id="btn-update-later" class="pill-btn" type="button" data-i18n="update.later">稍后提醒</button>
+          <button id="btn-update-install" class="pill-btn primary" type="button" data-i18n="update.install">立即更新并重启</button>
         </div>
       </div>
     </div>

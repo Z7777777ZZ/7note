@@ -489,9 +489,9 @@ function escapeAttr(val: string): string {
   return val.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 }
 
-function resolveDisplayImageSrc(rawSrc: string, baseDir: string | null): string {
+function resolveDisplayImageSrc(rawSrc: string, baseDir: string | null, remoteHostId: string | null): string {
   if (!rawSrc) return '';
-  if (/^(https?:|data:|blob:|localimg:)/i.test(rawSrc)) return rawSrc;
+  if (/^(https?:|data:|blob:|localimg:|remoteimg:)/i.test(rawSrc)) return rawSrc;
   const decoded = (() => {
     try {
       return decodeURIComponent(rawSrc);
@@ -512,10 +512,14 @@ function resolveDisplayImageSrc(rawSrc: string, baseDir: string | null): string 
     }
     absPath = `/${stack.join('/')}`;
   }
+  if (remoteHostId) {
+    return `remoteimg://file?host=${encodeURIComponent(remoteHostId)}&path=${encodeURIComponent(absPath)}`;
+  }
   return `localimg://file?path=${encodeURIComponent(absPath)}`;
 }
 
 let activeImageBaseDir: string | null = null;
+let activeRemoteHostId: string | null = null;
 
 type ResizeDir = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 const RESIZE_DIRS: ResizeDir[] = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
@@ -571,7 +575,7 @@ const GeminiImage = Image.extend({
 
       const applyAttrs = (n: typeof node) => {
         const rawSrc = String(n.attrs.src ?? '');
-        const resolved = resolveDisplayImageSrc(rawSrc, activeImageBaseDir);
+        const resolved = resolveDisplayImageSrc(rawSrc, activeImageBaseDir, activeRemoteHostId);
         if (img.getAttribute('src') !== resolved) img.src = resolved;
         if (n.attrs.alt) img.alt = String(n.attrs.alt);
         else img.removeAttribute('alt');
@@ -1013,6 +1017,10 @@ export class MarkdownEditor {
 
   setBaseDir(dir: string | null): void {
     activeImageBaseDir = dir;
+  }
+
+  setRemoteHost(hostId: string | null): void {
+    activeRemoteHostId = hostId;
   }
 
   getMarkdown(): string {

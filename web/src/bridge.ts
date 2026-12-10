@@ -1,4 +1,4 @@
-import type { AppSettingsInfo, DocxExportOptions, NativeCommand, PersistedSession } from './types';
+import type { AppSettingsInfo, DocxExportOptions, NativeCommand, PersistedSession, SSHDirEntry, SSHHostInfo, UpdateCheckResult } from './types';
 
 interface WebKitBridge {
   messageHandlers?: {
@@ -159,6 +159,7 @@ export const nativeBridge = {
     docJSON: Record<string, unknown>;
     suggestedName: string;
     filePath: string | null;
+    remoteHostId?: string | null;
     options: DocxExportOptions;
   }): Promise<{ exported: boolean; filePath?: string; title?: string; error?: string }> {
     if (isNativeApp()) {
@@ -191,7 +192,7 @@ export const nativeBridge = {
       docxDir: '~/Desktop/Master/Project/7note/word',
       isDefaultMarkdownApp: true,
       defaultAppName: '7note',
-      appVersion: '0.8.0',
+      appVersion: '1.0.0',
     };
   },
 
@@ -202,6 +203,7 @@ export const nativeBridge = {
     content: string;
     savedContent: string;
     isDraft: boolean;
+    remote?: { hostId: string; hostAlias: string; remotePath: string; mtime: number } | null;
   }): void {
     if (isNativeApp()) {
       void invoke('detachTab', { tab });
@@ -253,6 +255,126 @@ export const nativeBridge = {
   async setDefaultMarkdownApp(): Promise<(AppSettingsInfo & { ok?: boolean; error?: string }) | null> {
     if (!isNativeApp()) return null;
     return (await invoke<AppSettingsInfo & { ok?: boolean; error?: string }>('setDefaultMarkdownApp')) ?? null;
+  },
+
+  // Remote SSH methods
+  async sshListHosts(): Promise<SSHHostInfo[]> {
+    if (!isNativeApp()) return [];
+    return (await invoke<SSHHostInfo[]>('sshListHosts')) ?? [];
+  },
+
+  async sshSaveHost(host: {
+    id?: string;
+    alias: string;
+    hostName: string;
+    user: string;
+    port: number;
+    identityFile?: string;
+    proxyJump?: string;
+    defaultPath?: string;
+    password?: string;
+  }): Promise<{ ok: boolean; hostId?: string; hosts?: SSHHostInfo[] }> {
+    if (!isNativeApp()) return { ok: false };
+    return (await invoke<{ ok: boolean; hostId?: string; hosts?: SSHHostInfo[] }>('sshSaveHost', host)) ?? { ok: false };
+  },
+
+  async sshRemoveHost(hostId: string): Promise<{ ok: boolean; hosts?: SSHHostInfo[] }> {
+    if (!isNativeApp()) return { ok: false };
+    return (await invoke<{ ok: boolean; hosts?: SSHHostInfo[] }>('sshRemoveHost', { hostId })) ?? { ok: false };
+  },
+
+  async sshTogglePin(hostId: string, dirPath: string): Promise<{ ok: boolean; pinnedDirs?: string[] }> {
+    if (!isNativeApp()) return { ok: false };
+    return (await invoke<{ ok: boolean; pinnedDirs?: string[] }>('sshTogglePin', { hostId, dirPath })) ?? { ok: false };
+  },
+
+  async sshConnect(params: {
+    hostId: string;
+    password?: string;
+    saveToKeychain?: boolean;
+  }): Promise<{ connected: boolean; homeDir?: string; needsPassword?: boolean; error?: string }> {
+    if (!isNativeApp()) return { connected: false, error: '仅支持 macOS 原生客户端' };
+    return (
+      (await invoke<{ connected: boolean; homeDir?: string; needsPassword?: boolean; error?: string }>('sshConnect', params)) ?? {
+        connected: false,
+      }
+    );
+  },
+
+  async sshDisconnect(hostId: string): Promise<void> {
+    if (isNativeApp()) {
+      await invoke('sshDisconnect', { hostId });
+    }
+  },
+
+  async sshListDir(hostId: string, path: string): Promise<{ ok: boolean; path?: string; entries?: SSHDirEntry[]; error?: string }> {
+    if (!isNativeApp()) return { ok: false };
+    return (
+      (await invoke<{ ok: boolean; path?: string; entries?: SSHDirEntry[]; error?: string }>('sshListDir', { hostId, path })) ?? {
+        ok: false,
+      }
+    );
+  },
+
+  async sshReadFile(hostId: string, path: string): Promise<{ ok: boolean; content?: string; mtime?: number; title?: string; remotePath?: string; error?: string }> {
+    if (!isNativeApp()) return { ok: false };
+    return (
+      (await invoke<{ ok: boolean; content?: string; mtime?: number; title?: string; remotePath?: string; error?: string }>('sshReadFile', {
+        hostId,
+        path,
+      })) ?? { ok: false }
+    );
+  },
+
+  async sshStatFile(hostId: string, path: string): Promise<{ ok: boolean; mtime?: number; disconnected?: boolean }> {
+    if (!isNativeApp()) return { ok: false };
+    return (await invoke<{ ok: boolean; mtime?: number; disconnected?: boolean }>('sshStatFile', { hostId, path })) ?? { ok: false };
+  },
+
+  async sshWriteFile(params: {
+    hostId: string;
+    path: string;
+    content: string;
+    expectedMtime?: number;
+    force?: boolean;
+  }): Promise<{ saved: boolean; mtime?: number; conflict?: boolean; remoteMtime?: number; error?: string }> {
+    if (!isNativeApp()) return { saved: false };
+    return (
+      (await invoke<{ saved: boolean; mtime?: number; conflict?: boolean; remoteMtime?: number; error?: string }>('sshWriteFile', params)) ?? {
+        saved: false,
+      }
+    );
+  },
+
+  async sshCreateFile(hostId: string, dirPath: string, fileName: string): Promise<{ ok: boolean; remotePath?: string; title?: string; mtime?: number; error?: string }> {
+    if (!isNativeApp()) return { ok: false };
+    return (
+      (await invoke<{ ok: boolean; remotePath?: string; title?: string; mtime?: number; error?: string }>('sshCreateFile', {
+        hostId,
+        dirPath,
+        fileName,
+      })) ?? { ok: false }
+    );
+  },
+
+  async checkUpdates(): Promise<UpdateCheckResult> {
+    if (!isNativeApp()) return { ok: true, hasUpdate: false, currentVersion: '1.0.0', latestVersion: '1.0.0' };
+    return (await invoke<UpdateCheckResult>('checkUpdates')) ?? { ok: false, error: 'Network error' };
+  },
+
+  async installUpdate(params: {
+    downloadUrl: string;
+    sha256?: string;
+    htmlUrl?: string;
+  }): Promise<{ ok: boolean; restarting?: boolean; openedBrowser?: boolean; error?: string }> {
+    if (!isNativeApp()) return { ok: false };
+    return (await invoke<{ ok: boolean; restarting?: boolean; openedBrowser?: boolean; error?: string }>('installUpdate', params)) ?? { ok: false };
+  },
+
+  async cancelUpdate(): Promise<void> {
+    if (isNativeApp()) {
+      await invoke('cancelUpdate');
+    }
   },
 
   notifyReady(): void {

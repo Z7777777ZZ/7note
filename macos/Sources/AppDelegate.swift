@@ -44,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for ctrl in windowControllers {
             ctrl.bridge.sendCommand(type: "flushSession")
         }
+        SSHManager.shared.disconnectAll()
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -212,6 +213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let appItem = NSMenuItem()
         let appMenu = NSMenu(title: "7note")
         appMenu.addItem(withTitle: "关于 7note", action: #selector(cmdShowAbout), keyEquivalent: "")
+        appMenu.addItem(withTitle: "检查更新...", action: #selector(cmdCheckUpdates), keyEquivalent: "")
         appMenu.addItem(withTitle: "设置...", action: #selector(cmdOpenSettings), keyEquivalent: ",")
         appMenu.addItem(withTitle: "设为默认 Markdown 编辑器", action: #selector(cmdSetDefaultMarkdownApp), keyEquivalent: "")
         appMenu.addItem(.separator())
@@ -328,6 +330,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func cmdOpenSettings() {
         activeController?.bridge.sendCommand(type: "openSettings")
+    }
+
+    @objc private func cmdCheckUpdates() {
+        activeController?.bridge.sendCommand(type: "checkUpdates")
     }
 
     @objc private func cmdSetDefaultMarkdownApp() {

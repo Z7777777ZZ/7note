@@ -96,6 +96,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             config.setURLSchemeHandler(AppSchemeHandler(webRoot: webDir), forURLScheme: "app")
         }
         config.setURLSchemeHandler(LocalImageSchemeHandler(), forURLScheme: "localimg")
+        config.setURLSchemeHandler(RemoteImageSchemeHandler(), forURLScheme: "remoteimg")
 
         self.webView = DroppableWebView(frame: win.contentLayoutRect, configuration: config)
         self.webView.autoresizingMask = [.width, .height]

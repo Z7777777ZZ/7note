@@ -12,10 +12,40 @@ export type EditorFontSize = 'compact' | 'standard' | 'large';
 export type EditorWidth = 'narrow' | 'standard' | 'wide';
 export type AppLanguage = 'zh' | 'en';
 
+export interface RemoteFileRef {
+  hostId: string;
+  hostAlias: string;
+  remotePath: string;
+  mtime: number;
+}
+
+export interface SSHHostInfo {
+  id: string;
+  alias: string;
+  hostName: string;
+  user: string;
+  port: number;
+  identityFile: string;
+  proxyJump: string;
+  defaultPath: string;
+  pinnedDirs: string[];
+  source: 'ssh_config' | 'custom';
+  hasKeychainPassword: boolean;
+  connected: boolean;
+}
+
+export interface SSHDirEntry {
+  name: string;
+  path: string;
+  isDir: boolean;
+  mtime: number;
+}
+
 export interface NoteTab {
   id: string;
   title: string;
   filePath: string | null;
+  remote?: RemoteFileRef | null;
   content: string;
   savedContent: string;
   isDraft: boolean;
@@ -50,6 +80,7 @@ export interface PersistedSession {
     id: string;
     title: string;
     filePath: string | null;
+    remote?: RemoteFileRef | null;
     content: string;
     savedContent: string;
     isDraft: boolean;
@@ -91,6 +122,21 @@ export interface DocxExportOptions {
   stripColors: boolean;
 }
 
+export interface UpdateCheckResult {
+  ok: boolean;
+  hasUpdate?: boolean;
+  currentVersion?: string;
+  latestVersion?: string;
+  notes?: string;
+  publishedAt?: string;
+  downloadUrl?: string;
+  htmlUrl?: string;
+  assetName?: string;
+  sha256?: string;
+  canAutoInstall?: boolean;
+  error?: string;
+}
+
 export interface NativeCommand {
   type:
     | 'newTab'
@@ -102,6 +148,8 @@ export interface NativeCommand {
     | 'openFile'
     | 'openFiles'
     | 'openSettings'
+    | 'checkUpdates'
+    | 'updateProgress'
     | 'toggleSidebar'
     | 'toggleFormatBar'
     | 'toggleImmersive'
