@@ -1,0 +1,9 @@
+.DS_Store
+build/
+notes/
+pdf/
+word/
+promo/
+web/node_modules/
+web/dist/
+macos/AppIcon.icns

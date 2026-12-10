@@ -1,0 +1,339 @@
+import type { AppLanguage } from './types';
+
+export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
+  zh: {
+    // Titlebar & tooltips
+    'tip.sidebar': '收起/展开侧栏 (⌘\\)',
+    'tip.newTab': '新建随手记 (⌘T)',
+    'tip.focus': '沉浸模式 (⇧⌘F)',
+    'tip.export': '导出（Word · PDF）',
+    'tip.formatPainter': '格式刷（单击刷一次 / 双击连续刷 · ⌥⌘C / ⌥⌘V）',
+    'tip.formatBar': '显示/隐藏右侧格式栏 (⌥⌘\\)',
+    'tip.find': '查找 (⌘F)',
+    'tip.theme': '外观主题 (⇧⌘D 昼夜切换)',
+    'tip.settings': '设置 (⌘,)',
+    'tip.collapseSidebar': '收起侧栏 (⌘\\)',
+    'tip.expandSidebar': '展开侧栏 (⌘\\)',
+
+    // Sidebar
+    'sidebar.newNote': '新建随手记',
+    'sidebar.outline': '大纲',
+    'sidebar.files': '已打开与草稿',
+    'sidebar.noOutline': '暂无标题大纲',
+    'sidebar.untitledDraft': '未命名草稿',
+
+    // Export / Theme popovers
+    'theme.title': '外观主题',
+    'theme.hint': '⇧⌘D 昼夜切换',
+
+    // Find & Table bar
+    'find.placeholder': '查找内容...',
+    'table.addRow': '+ 行',
+    'table.addCol': '+ 列',
+    'table.delRow': '删行',
+    'table.delCol': '删列',
+    'table.delTable': '删表',
+
+    // Format bar
+    'fmt.title': '格式',
+    'fmt.textColor': '字体颜色',
+    'fmt.bgColor': '背景高亮',
+    'fmt.painter': '格式刷',
+    'fmt.painterActive': '格式刷中…',
+    'fmt.painterLocked': '格式刷 · 锁定',
+    'fmt.clear': '清除格式',
+
+    // Status bar
+    'status.draft': '临时草稿 · 已自动暂存（⌘S 保存）',
+    'status.saved': '已保存',
+    'status.unsaved': '未保存',
+    'status.words': '{n} 字',
+    'mode.render': '渲染',
+    'mode.source': '源码',
+    'source.placeholder': '开始书写 Markdown...',
+
+    // Tab drag & context menu
+    'tab.dropHint': '松开在新窗口打开',
+    'ctx.detach': '移到新窗口',
+    'ctx.newWindow': '新建窗口',
+    'ctx.closeTab': '关闭标签',
+    'ctx.closeOthers': '关闭其他标签',
+
+    // Settings navigation
+    'settings.title': '设置',
+    'settings.tab.appearance': '外观与排版',
+    'settings.tab.files': '文件与导出',
+    'settings.tab.system': '系统与快捷键',
+    'settings.tab.about': '关于 7note',
+
+    // Settings: Appearance
+    'settings.themeSection': '外观主题',
+    'settings.fontSize': '正文基础字号',
+    'settings.fontSizeDesc': '调整渲染视图下的默认阅读字号',
+    'settings.fontSize.compact': '紧凑',
+    'settings.fontSize.standard': '标准',
+    'settings.fontSize.large': '舒展',
+    'settings.editorWidth': '正文宽度',
+    'settings.editorWidthDesc': '控制居中文档区域的最大阅读宽度',
+    'settings.editorWidth.narrow': '精致',
+    'settings.editorWidth.standard': '标准',
+    'settings.editorWidth.wide': '宽屏',
+    'settings.formatBar': '右侧悬浮格式栏',
+    'settings.formatBarDesc': '在渲染视图右侧显示字体颜色、背景高亮与下划线栏',
+
+    // Settings: Files & Export
+    'settings.notesDir': '默认笔记保存目录',
+    'settings.notesDirDesc': '纯文本保存为单文件；含图片自动打包为同名文件夹 + assets',
+    'settings.pdfDir': '默认 PDF 导出目录',
+    'settings.pdfDirDesc': '按 ⇧⌘E 导出 A4 分页 PDF 时默认定位到此目录',
+    'settings.docxDir': '默认 Word 导出目录',
+    'settings.docxDirDesc': '按 ⌥⌘E 导出标准 Word (.docx) 时默认定位到此目录',
+    'settings.openInFinder': '在访达打开',
+    'settings.changeDir': '更改目录',
+    'settings.dirUnset': '未设置（首次保存时将引导选择）',
+    'settings.autoSave': '已保存文件自动写回磁盘',
+    'settings.autoSaveDesc': '开启后，对已保存的 .md 文件停止输入 1.5 秒后自动写回原文件',
+    'settings.docxIndent': 'Word (.docx) 正文首行缩进 2 字符',
+    'settings.docxIndentDesc': '默认宋体 + Times New Roman 小四 1.5 倍行距、段距统一；论文/公文可开启首行缩进',
+    'settings.docxStrip': 'Word (.docx) 导出纯黑标准正文',
+    'settings.docxStripDesc': '开启后自动洗净字体颜色与背景高亮，输出统一纯黑规范文档',
+
+    // Settings: System & Shortcuts
+    'settings.language': '界面语言 / Language',
+    'settings.languageDesc': '切换 7note 界面显示语言，多窗口实时同步',
+    'settings.defaultApp': '默认 Markdown 打开方式',
+    'settings.defaultAppBadge': '已设为默认',
+    'settings.defaultAppSet': '设为默认编辑器',
+    'settings.defaultAppReapply': '重新应用',
+    'settings.defaultAppIsDefault': '在访达、微信等软件中打开 .md 文件默认使用 7note',
+    'settings.defaultAppOther': '当前系统默认程序为「{name}」，可一键切换为 7note',
+    'settings.shortcutsTitle': '常用快捷键速查',
+    'sc.newTab': '新建标签',
+    'sc.newWindow': '新建窗口',
+    'sc.save': '保存文档',
+    'sc.exportPdf': '导出 A4 PDF',
+    'sc.exportDocx': '导出 Word (.docx)',
+    'sc.toggleMode': '渲染 / 源码切换',
+    'sc.toggleSidebar': '收起 / 展开大纲栏',
+    'sc.toggleFormatBar': '显示 / 隐藏格式栏',
+    'sc.immersive': '一键沉浸模式',
+    'sc.toggleTheme': '昼夜主题切换',
+    'sc.taskList': '待办事项',
+    'sc.settings': '打开设置',
+    'sc.copyFormat': '格式刷 / 复制格式',
+    'sc.pasteFormat': '粘贴格式',
+    'sc.math': '行内 / 块级公式',
+    'sc.tearOff': '拖出标签',
+    'sc.tearOffVal': '独立新窗口',
+
+    // About
+    'about.version': '版本 {v}',
+    'about.tagline': '写字，本该如此轻盈。',
+
+    // Toasts
+    'toast.reveal': '在访达中显示',
+    'toast.exportedPdf': '已导出 {name}',
+    'toast.exportedDocx': '已导出标准 Word：{name}',
+    'toast.exportFailed': '导出失败：{err}',
+    'toast.updatedNotesDir': '已更新默认笔记保存目录',
+    'toast.updatedPdfDir': '已更新默认 PDF 导出目录',
+    'toast.updatedDocxDir': '已更新默认 Word 导出目录',
+    'toast.defaultAppOk': '已将 7note 设为默认 Markdown 编辑器',
+    'toast.defaultAppFail': '设置失败：{err}',
+    'toast.painterRenderOnly': '格式刷仅在渲染模式下可用',
+    'toast.painterLocked': '格式刷已锁定：{desc}（可连续刷取，Esc 退出）',
+    'toast.painterArmed': '格式刷已吸取：{desc}（拖动文字或点击段落应用）',
+    'toast.painterExit': '已退出格式刷',
+    'toast.painterEmpty': '尚未吸取格式，请先点击格式刷或按 ⌥⌘C',
+    'toast.painterApplied': '已粘贴格式：{desc}',
+    'fmtDesc.plain': '正文（无样式）',
+    'fmtDesc.bold': '加粗',
+    'fmtDesc.italic': '斜体',
+    'fmtDesc.underline': '下划线',
+    'fmtDesc.strike': '删除线',
+    'fmtDesc.code': '行内代码',
+    'fmtDesc.color': '字体色',
+    'fmtDesc.highlight': '高亮',
+  },
+
+  en: {
+    // Titlebar & tooltips
+    'tip.sidebar': 'Toggle Sidebar (⌘\\)',
+    'tip.newTab': 'New Note Tab (⌘T)',
+    'tip.focus': 'Focus Mode (⇧⌘F)',
+    'tip.export': 'Share & Export (Word · PDF)',
+    'tip.formatPainter': 'Format Painter (Click once / Double-click lock · ⌥⌘C / ⌥⌘V)',
+    'tip.formatBar': 'Toggle Format Bar (⌥⌘\\)',
+    'tip.find': 'Find (⌘F)',
+    'tip.theme': 'Appearance Theme (⇧⌘D)',
+    'tip.settings': 'Settings (⌘,)',
+    'tip.collapseSidebar': 'Collapse Sidebar (⌘\\)',
+    'tip.expandSidebar': 'Expand Sidebar (⌘\\)',
+
+    // Sidebar
+    'sidebar.newNote': 'New Note',
+    'sidebar.outline': 'Outline',
+    'sidebar.files': 'Open & Drafts',
+    'sidebar.noOutline': 'No headings yet',
+    'sidebar.untitledDraft': 'Untitled Draft',
+
+    // Export / Theme popovers
+    'theme.title': 'Themes',
+    'theme.hint': '⇧⌘D Day / Night',
+
+    // Find & Table bar
+    'find.placeholder': 'Find in note...',
+    'table.addRow': '+ Row',
+    'table.addCol': '+ Col',
+    'table.delRow': 'Del Row',
+    'table.delCol': 'Del Col',
+    'table.delTable': 'Del Table',
+
+    // Format bar
+    'fmt.title': 'Format',
+    'fmt.textColor': 'Text Color',
+    'fmt.bgColor': 'Highlight',
+    'fmt.painter': 'Format Painter',
+    'fmt.painterActive': 'Painting…',
+    'fmt.painterLocked': 'Painter · Locked',
+    'fmt.clear': 'Clear Format',
+
+    // Status bar
+    'status.draft': 'Draft · Auto-saved locally (⌘S to save)',
+    'status.saved': 'Saved',
+    'status.unsaved': 'Unsaved',
+    'status.words': '{n} words',
+    'mode.render': 'Render',
+    'mode.source': 'Source',
+    'source.placeholder': 'Start writing Markdown...',
+
+    // Tab drag & context menu
+    'tab.dropHint': 'Drop to open in new window',
+    'ctx.detach': 'Move to New Window',
+    'ctx.newWindow': 'New Window',
+    'ctx.closeTab': 'Close Tab',
+    'ctx.closeOthers': 'Close Other Tabs',
+
+    // Settings navigation
+    'settings.title': 'Settings',
+    'settings.tab.appearance': 'Appearance',
+    'settings.tab.files': 'Files & Export',
+    'settings.tab.system': 'System & Keys',
+    'settings.tab.about': 'About 7note',
+
+    // Settings: Appearance
+    'settings.themeSection': 'Appearance Theme',
+    'settings.fontSize': 'Editor Font Size',
+    'settings.fontSizeDesc': 'Adjust base reading font size in rendered view',
+    'settings.fontSize.compact': 'Compact',
+    'settings.fontSize.standard': 'Standard',
+    'settings.fontSize.large': 'Large',
+    'settings.editorWidth': 'Reading Width',
+    'settings.editorWidthDesc': 'Maximum line width of the centered writing canvas',
+    'settings.editorWidth.narrow': 'Narrow',
+    'settings.editorWidth.standard': 'Standard',
+    'settings.editorWidth.wide': 'Wide',
+    'settings.formatBar': 'Floating Format Bar',
+    'settings.formatBarDesc': 'Show text color, highlight, and style rail on the right',
+
+    // Settings: Files & Export
+    'settings.notesDir': 'Default Notes Folder',
+    'settings.notesDirDesc': 'Plain notes save as .md; notes with images bundle into folder + assets',
+    'settings.pdfDir': 'Default PDF Export Folder',
+    'settings.pdfDirDesc': 'Default destination when exporting A4 paginated PDF (⇧⌘E)',
+    'settings.docxDir': 'Default Word Export Folder',
+    'settings.docxDirDesc': 'Default destination when exporting standard Word .docx (⌥⌘E)',
+    'settings.openInFinder': 'Open in Finder',
+    'settings.changeDir': 'Change',
+    'settings.dirUnset': 'Not set (will prompt on first save)',
+    'settings.autoSave': 'Auto-Save Opened Files',
+    'settings.autoSaveDesc': 'Write saved .md files back to disk 1.5s after typing stops',
+    'settings.docxIndent': 'Word (.docx) First-Line Indent (2 chars)',
+    'settings.docxIndentDesc': 'Standard SimSun + Times New Roman 12pt, 1.5x line height, uniform spacing',
+    'settings.docxStrip': 'Word (.docx) Pure Black Text',
+    'settings.docxStripDesc': 'Strip custom text colors & highlights for formal submission documents',
+
+    // Settings: System & Shortcuts
+    'settings.language': 'Language / 界面语言',
+    'settings.languageDesc': 'Switch 7note display language across all windows instantly',
+    'settings.defaultApp': 'Default Markdown Editor',
+    'settings.defaultAppBadge': 'Default',
+    'settings.defaultAppSet': 'Set as Default',
+    'settings.defaultAppReapply': 'Reapply',
+    'settings.defaultAppIsDefault': '7note is your default app for opening .md files',
+    'settings.defaultAppOther': 'Current default is "{name}". Click to switch to 7note',
+    'settings.shortcutsTitle': 'Keyboard Shortcuts',
+    'sc.newTab': 'New Tab',
+    'sc.newWindow': 'New Window',
+    'sc.save': 'Save',
+    'sc.exportPdf': 'Export A4 PDF',
+    'sc.exportDocx': 'Export Word (.docx)',
+    'sc.toggleMode': 'Render / Source',
+    'sc.toggleSidebar': 'Toggle Sidebar',
+    'sc.toggleFormatBar': 'Toggle Format Bar',
+    'sc.immersive': 'Focus Mode',
+    'sc.toggleTheme': 'Day / Night Theme',
+    'sc.taskList': 'Task List',
+    'sc.settings': 'Settings',
+    'sc.copyFormat': 'Format Painter / Copy',
+    'sc.pasteFormat': 'Paste Format',
+    'sc.math': 'Inline / Block Math',
+    'sc.tearOff': 'Drag Tab Out',
+    'sc.tearOffVal': 'New Window',
+
+    // About
+    'about.version': 'Version {v}',
+    'about.tagline': 'Writing, effortlessly light.',
+
+    // Toasts
+    'toast.reveal': 'Show in Finder',
+    'toast.exportedPdf': 'Exported {name}',
+    'toast.exportedDocx': 'Exported Word: {name}',
+    'toast.exportFailed': 'Export failed: {err}',
+    'toast.updatedNotesDir': 'Updated default notes folder',
+    'toast.updatedPdfDir': 'Updated default PDF folder',
+    'toast.updatedDocxDir': 'Updated default Word folder',
+    'toast.defaultAppOk': '7note is now your default Markdown editor',
+    'toast.defaultAppFail': 'Failed: {err}',
+    'toast.painterRenderOnly': 'Format Painter is only available in Render mode',
+    'toast.painterLocked': 'Painter locked: {desc} (Esc to exit)',
+    'toast.painterArmed': 'Copied format: {desc} (drag text or click paragraph)',
+    'toast.painterExit': 'Format Painter off',
+    'toast.painterEmpty': 'No format copied yet — click Format Painter or press ⌥⌘C',
+    'toast.painterApplied': 'Applied format: {desc}',
+    'fmtDesc.plain': 'Plain text',
+    'fmtDesc.bold': 'Bold',
+    'fmtDesc.italic': 'Italic',
+    'fmtDesc.underline': 'Underline',
+    'fmtDesc.strike': 'Strike',
+    'fmtDesc.code': 'Code',
+    'fmtDesc.color': 'Color',
+    'fmtDesc.highlight': 'Highlight',
+  },
+};
+
+export function translate(lang: AppLanguage, key: string, vars?: Record<string, string | number>): string {
+  let str = TRANSLATIONS[lang]?.[key] ?? TRANSLATIONS.zh[key] ?? key;
+  if (vars) {
+    for (const [k, v] of Object.entries(vars)) {
+      str = str.replace(`{${k}}`, String(v));
+    }
+  }
+  return str;
+}
+
+export function applyDomTranslations(lang: AppLanguage): void {
+  document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+  document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {
+    const key = el.dataset.i18n;
+    if (key) el.textContent = translate(lang, key);
+  });
+  document.querySelectorAll<HTMLElement>('[data-i18n-title]').forEach((el) => {
+    const key = el.dataset.i18nTitle;
+    if (key) el.title = translate(lang, key);
+  });
+  document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-i18n-placeholder]').forEach((el) => {
+    const key = el.dataset.i18nPlaceholder;
+    if (key) el.placeholder = translate(lang, key);
+  });
+}

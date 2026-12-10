@@ -1,0 +1,263 @@
+import type { AppSettingsInfo, DocxExportOptions, NativeCommand, PersistedSession } from './types';
+
+interface WebKitBridge {
+  messageHandlers?: {
+    sevenNote?: {
+      postMessage: (message: unknown) => void;
+    };
+  };
+}
+
+declare global {
+  interface Window {
+    webkit?: WebKitBridge;
+    __sevenNoteReceive?: (callbackId: string, result: unknown, error?: string) => void;
+    __sevenNoteCommand?: (cmd: NativeCommand) => void;
+  }
+}
+
+const pending = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+let seq = 0;
+
+window.__sevenNoteReceive = (callbackId: string, result: unknown, error?: string) => {
+  const entry = pending.get(callbackId);
+  if (!entry) return;
+  pending.delete(callbackId);
+  if (error) {
+    entry.reject(new Error(error));
+  } else {
+    entry.resolve(result);
+  }
+};
+
+export function isNativeApp(): boolean {
+  return Boolean(window.webkit?.messageHandlers?.sevenNote);
+}
+
+function invoke<T = unknown>(action: string, payload?: unknown): Promise<T> {
+  if (!isNativeApp()) {
+    return Promise.resolve(undefined as T);
+  }
+  const id = `cb_${++seq}_${Date.now()}`;
+  return new Promise<T>((resolve, reject) => {
+    pending.set(id, {
+      resolve: resolve as (v: unknown) => void,
+      reject,
+    });
+    window.webkit!.messageHandlers!.sevenNote!.postMessage({ id, action, payload });
+  });
+}
+
+const LOCAL_STORAGE_KEY = '7note_session_v1';
+
+export const nativeBridge = {
+  async loadSession(): Promise<PersistedSession | null> {
+    if (isNativeApp()) {
+      const res = await invoke<PersistedSession | null>('loadSession');
+      return res ?? null;
+    }
+    try {
+      const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
+      return raw ? (JSON.parse(raw) as PersistedSession) : null;
+    } catch {
+      return null;
+    }
+  },
+
+  async saveSession(session: PersistedSession): Promise<void> {
+    if (isNativeApp()) {
+      await invoke('saveSession', session);
+      return;
+    }
+    try {
+      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(session));
+    } catch {
+      // Ignore quota errors in browser fallback
+    }
+  },
+
+  async openFileDialog(): Promise<Array<{ filePath: string; title: string; content: string }>> {
+    if (isNativeApp()) {
+      const files = await invoke<Array<{ filePath: string; title: string; content: string }>>('openFileDialog');
+      return files ?? [];
+    }
+    return [];
+  },
+
+  async readFile(filePath: string): Promise<{ filePath: string; title: string; content: string } | null> {
+    if (!isNativeApp()) return null;
+    return (await invoke<{ filePath: string; title: string; content: string } | null>('readFile', { filePath })) ?? null;
+  },
+
+  async saveFile(params: {
+    filePath: string | null;
+    suggestedName: string;
+    content: string;
+    forceSaveAs?: boolean;
+  }): Promise<{ saved: boolean; filePath?: string; title?: string; content?: string }> {
+    if (isNativeApp()) {
+      const res = await invoke<{ saved: boolean; filePath?: string; title?: string; content?: string }>('saveFile', params);
+      return res ?? { saved: false };
+    }
+    return {
+      saved: true,
+      filePath: params.filePath ?? `/${params.suggestedName}`,
+      title: params.suggestedName,
+      content: params.content,
+    };
+  },
+
+  async confirmCloseUnsaved(title: string): Promise<'save' | 'discard' | 'cancel'> {
+    if (isNativeApp()) {
+      const res = await invoke<'save' | 'discard' | 'cancel'>('confirmCloseUnsaved', { title });
+      return res ?? 'cancel';
+    }
+    return window.confirm(`「${title}」有未保存的修改，确定放弃修改并关闭吗？`) ? 'discard' : 'cancel';
+  },
+
+  startWindowDrag(): void {
+    if (isNativeApp()) {
+      void invoke('startWindowDrag');
+    }
+  },
+
+  toggleWindowZoom(): void {
+    if (isNativeApp()) {
+      void invoke('toggleWindowZoom');
+    }
+  },
+
+  setNativeTheme(params: { theme: string; appearance: 'light' | 'dark'; chromeHex: string }): void {
+    if (isNativeApp()) {
+      void invoke('setTheme', params);
+    }
+  },
+
+  openExternalUrl(url: string): void {
+    if (isNativeApp()) {
+      void invoke('openExternalUrl', { url });
+    } else {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  },
+
+  async exportPdf(params: {
+    html: string;
+    suggestedName: string;
+    filePath: string | null;
+    accentColor: string;
+  }): Promise<{ exported: boolean; filePath?: string; title?: string; error?: string }> {
+    if (isNativeApp()) {
+      const res = await invoke<{ exported: boolean; filePath?: string; title?: string; error?: string }>('exportPdf', params);
+      return res ?? { exported: false };
+    }
+    window.print();
+    return { exported: true };
+  },
+
+  async exportDocx(params: {
+    docJSON: Record<string, unknown>;
+    suggestedName: string;
+    filePath: string | null;
+    options: DocxExportOptions;
+  }): Promise<{ exported: boolean; filePath?: string; title?: string; error?: string }> {
+    if (isNativeApp()) {
+      const res = await invoke<{ exported: boolean; filePath?: string; title?: string; error?: string }>('exportDocx', params);
+      return res ?? { exported: false };
+    }
+    return { exported: false, error: '仅在 macOS 客户端中支持导出 Word' };
+  },
+
+  revealInFinder(filePath: string): void {
+    if (isNativeApp()) {
+      void invoke('revealInFinder', { filePath });
+    }
+  },
+
+  openFolder(path: string): void {
+    if (isNativeApp() && path) {
+      void invoke('openFolder', { path });
+    }
+  },
+
+  async getAppSettings(): Promise<AppSettingsInfo> {
+    if (isNativeApp()) {
+      const res = await invoke<AppSettingsInfo>('getAppSettings');
+      if (res) return res;
+    }
+    return {
+      notesDir: '~/Desktop/Master/Project/7note/notes',
+      pdfDir: '~/Desktop/Master/Project/7note/pdf',
+      docxDir: '~/Desktop/Master/Project/7note/word',
+      isDefaultMarkdownApp: true,
+      defaultAppName: '7note',
+      appVersion: '0.8.0',
+    };
+  },
+
+  detachTab(tab: {
+    id: string;
+    title: string;
+    filePath: string | null;
+    content: string;
+    savedContent: string;
+    isDraft: boolean;
+  }): void {
+    if (isNativeApp()) {
+      void invoke('detachTab', { tab });
+    }
+  },
+
+  newWindow(): void {
+    if (isNativeApp()) {
+      void invoke('newWindow');
+    }
+  },
+
+  closeWindow(): void {
+    if (isNativeApp()) {
+      void invoke('closeWindow');
+    }
+  },
+
+  async getWindowCount(): Promise<number> {
+    if (!isNativeApp()) return 1;
+    const count = await invoke<number>('getWindowCount');
+    return typeof count === 'number' ? count : 1;
+  },
+
+  broadcastPrefs(prefs: Record<string, unknown>): void {
+    if (isNativeApp()) {
+      void invoke('broadcastPrefs', prefs);
+    }
+  },
+
+  async chooseNotesDir(): Promise<string | null> {
+    if (!isNativeApp()) return null;
+    const res = await invoke<{ path?: string | null }>('chooseNotesDir');
+    return res?.path ?? null;
+  },
+
+  async choosePdfDir(): Promise<string | null> {
+    if (!isNativeApp()) return null;
+    const res = await invoke<{ path?: string | null }>('choosePdfDir');
+    return res?.path ?? null;
+  },
+
+  async chooseDocxDir(): Promise<string | null> {
+    if (!isNativeApp()) return null;
+    const res = await invoke<{ path?: string | null }>('chooseDocxDir');
+    return res?.path ?? null;
+  },
+
+  async setDefaultMarkdownApp(): Promise<(AppSettingsInfo & { ok?: boolean; error?: string }) | null> {
+    if (!isNativeApp()) return null;
+    return (await invoke<AppSettingsInfo & { ok?: boolean; error?: string }>('setDefaultMarkdownApp')) ?? null;
+  },
+
+  notifyReady(): void {
+    if (isNativeApp()) {
+      void invoke('ready');
+    }
+  },
+};
