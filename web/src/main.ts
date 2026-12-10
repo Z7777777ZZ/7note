@@ -174,6 +174,7 @@ class SevenNoteApp {
   private elToggleDocxIndent = document.getElementById('toggle-docx-indent') as HTMLInputElement;
   private elToggleDocxStripColors = document.getElementById('toggle-docx-strip-colors') as HTMLInputElement;
   private elAboutVersion = document.getElementById('about-version')!;
+  private elBrandVersion = document.getElementById('brand-version')!;
   private elTabDragGhost = document.getElementById('tab-drag-ghost')!;
   private elTabDragTitle = document.getElementById('tab-drag-title')!;
   private elTabDragHint = document.getElementById('tab-drag-hint')!;
@@ -335,6 +336,7 @@ class SevenNoteApp {
     this.loadActiveTabIntoEditor();
     this.renderChrome();
     this.startLiveWatchLoop();
+    void this.refreshNativeSettings();
     this.scheduleSilentUpdateCheck();
     nativeBridge.notifyReady();
   }
@@ -1193,6 +1195,7 @@ class SevenNoteApp {
     this.elSettingDocxDir.textContent = this.formatDisplayPath(info.docxDir);
     this.elSettingDocxDir.title = info.docxDir || '';
     this.elAboutVersion.textContent = this.t('about.version', { v: info.appVersion });
+    this.elBrandVersion.textContent = `v${info.appVersion}`;
 
     if (info.isDefaultMarkdownApp) {
       this.elSettingDefaultDesc.textContent = this.t('settings.defaultAppIsDefault');
