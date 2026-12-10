@@ -35,21 +35,32 @@ Instant launch, seamless AI LaTeX rendering, one-click standard Word (`.docx`) &
 
 ## Why 7note?
 
-Most desktop Markdown editors bundle an entire Electron / Chromium runtime—weighing `150–300 MB` on disk and hundreds of megabytes in RAM.
+Great writing tools each have trade-offs:
 
-**7note** is built with **native Swift (AppKit) + macOS WKWebView**. Zero Electron, zero Node runtime, zero external binaries. The universal macOS app (Apple Silicon + Intel) is only **~3.4 MB**, launches instantly, and stays out of your way.
+- **Typora** is clean and focused, but paid and built on a heavier Electron stack;
+- **Cloud docs like Feishu / Notion** shine in everyday ergonomics (format painter, highlights, collapsible outlines, effortless sharing), yet feel heavy and closed when working with local `.md` files, AI-generated reports, or notes living on remote servers.
+
+**7note** brings together the best of both worlds from real-world daily writing and engineering workflows: Typora's calm minimalism, the tactile conveniences of modern cloud docs, plus first-class **AI LaTeX rendering, clean Word (`.docx`) export, and native Remote SSH**—all distilled into a **~3.4 MB**, free, open-source native macOS app.
 
 ---
 
-## Highlights
+## Core Features
 
-- **Focused Writing & Editing**: WYSIWYG + Source mode (`⌘/`), persistent draft tabs across restarts, `H1`–`H5` collapsible headings, Format Painter (`⌥⌘C` / `⌥⌘V`), multi-window tab tear-off, and smart local image bundling (`assets/`).
-- **Built for AI Writing & Math**: Offline KaTeX (`$...$` and `$$...$$`) with automatic recognition when pasting equations copied from Claude, ChatGPT, or Gemini.
-- **Native Word (`.docx`) & A4 PDF Export**: Zero-dependency Swift OOXML generator (`⌥⌘E`) with clean typography, native Word headings/bullets, editable OMML math equations, and embedded images—plus print-ready A4 paginated PDF (`⇧⌘E`).
-- **Native Remote SSH Workspace**: Auto-discovers `~/.ssh/config` (key auth & `ProxyJump`), supports Keychain-encrypted passwords, OpenSSH `ControlMaster` connection pooling, always-visible Outline, remote image preview & export, and **Live Watch** auto-reload when remote scripts or AI agents update a `.md` file.
-- **6 Editorial Themes & In-App Updates**: 6 light/dark theme pairs (`⇧⌘D`), Focus Mode (`⇧⌘F`), instant Chinese/English UI toggle, and built-in GitHub Releases auto-updater with SHA-256 verification.
+1. **Built for AI Writing — Seamless Math & Clean Word Export**
+   - Offline KaTeX (`$...$` and `$$...$$`) with automatic recognition when pasting equations copied from Claude, ChatGPT, or Gemini.
+   - Zero-dependency native Swift `.docx` exporter (`⌥⌘E`) that turns messy AI Markdown into clean, publication-ready Word documents (uniform typography, native Word headings & solid bullet lists, editable OMML math equations, embedded images, optional first-line indent & pure-black text mode).
+2. **Native Remote SSH Workspace**
+   - Always-visible Outline above a smooth Local / Remote SSH switcher.
+   - Auto-discovers `~/.ssh/config` (key auth & `ProxyJump`), supports Keychain-encrypted passwords, OpenSSH `ControlMaster` connection pooling (zero overhead when unused), remote image preview & export, and **Live Watch** auto-reload when remote scripts or AI agents update a `.md` file.
+3. **Radically Clean, Yet Nothing Essential Missing**
+   - No bloated plugin maze—only the tools you actually use every day: WYSIWYG / Source toggle (`⌘/`), persistent drafts, `H1`–`H5` collapsible headings, Format Painter (`⌥⌘C` / `⌥⌘V`), multi-window tab tear-off, 6 editorial light/dark themes (`⇧⌘D`), Focus Mode (`⇧⌘F`), and instant Chinese/English UI toggle.
+4. **Effortless Export, Asset Bundling & Sharing**
+   - Pure text notes save as a single `.md`; notes with images (resizable by dragging) automatically bundle into `<Name>/<Name>.md` + relative `assets/` so sharing with Typora, Obsidian, or VS Code just works.
+   - One-click share menu for standard Word (`.docx`) and print-ready A4 paginated PDF (`⇧⌘E`), plus built-in GitHub Releases auto-updater.
 
 <div align="center">
+  <img src="docs/assets/ai-latex.png" width="88%" alt="AI LaTeX Formula Rendering" />
+  <br/><br/>
   <img src="docs/assets/remote-ssh.png" width="88%" alt="Remote SSH Workspace" />
   <br/><br/>
   <img src="docs/assets/themes.png" width="88%" alt="Editorial Themes" />
