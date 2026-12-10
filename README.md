@@ -17,7 +17,7 @@
   <img src="https://img.shields.io/badge/Size-~3.4%20MB-2E9E63?style=flat-square" alt="App Size ~3.4 MB" />
   <img src="https://img.shields.io/badge/Architecture-Swift%20%2B%20WKWebView-4B5563?style=flat-square" alt="Zero Electron" />
   <a href="LICENSE">
-    <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT License" />
+    <img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square" alt="GPL-3.0 License" />
   </a>
 </p>
 
@@ -143,4 +143,4 @@ cd 7note
 
 ## 开源协议
 
-本项目基于 [MIT License](LICENSE) 开源。欢迎提交 Issue 与 Pull Request，如果 7note 对你有帮助，欢迎点一颗 ⭐ Star！
+本项目基于 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 开源。欢迎提交 Issue 与 Pull Request，如果 7note 对你有帮助，欢迎点一颗 ⭐ Star！
