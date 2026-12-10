@@ -192,7 +192,7 @@ export const nativeBridge = {
       docxDir: '~/Desktop/Master/Project/7note/word',
       isDefaultMarkdownApp: true,
       defaultAppName: '7note',
-      appVersion: '1.0.0',
+      appVersion: '1.0.1',
     };
   },
 
@@ -358,7 +358,7 @@ export const nativeBridge = {
   },
 
   async checkUpdates(): Promise<UpdateCheckResult> {
-    if (!isNativeApp()) return { ok: true, hasUpdate: false, currentVersion: '1.0.0', latestVersion: '1.0.0' };
+    if (!isNativeApp()) return { ok: true, hasUpdate: false, currentVersion: '1.0.1', latestVersion: '1.0.1' };
     return (await invoke<UpdateCheckResult>('checkUpdates')) ?? { ok: false, error: 'Network error' };
   },
 
