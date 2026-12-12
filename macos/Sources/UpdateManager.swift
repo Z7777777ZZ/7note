@@ -19,7 +19,8 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
     static let shared = UpdateManager()
 
     static let githubRepo = "Z7777777ZZ/7note"
-    static let githubLatestAPI = "https://api.github.com/repos/\(githubRepo)/releases/latest"
+    static let githubLatestFeedURL = "https://github.com/\(githubRepo)/releases/latest/download/latest.json"
+    static let githubLatestWebURL = "https://github.com/\(githubRepo)/releases/latest"
     static let githubReleasesPage = "https://github.com/\(githubRepo)/releases"
 
     private let lock = NSLock()
@@ -62,25 +63,39 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
         return cleaned.split(separator: ".").map { Int($0) ?? 0 }
     }
 
-    // MARK: - Check for Updates
+    // MARK: - Check for Updates (Zero-Rate-Limit Chain: Custom Feed -> GitHub CDN latest.json -> GitHub Web JSON)
 
     func checkForUpdates(completion: @escaping ([String: Any]) -> Void) {
         let customFeed = UserDefaults.standard.string(forKey: "sevenNote.customUpdateFeedURL")?.trimmingCharacters(in: .whitespacesAndNewlines)
         if let feed = customFeed, !feed.isEmpty, let url = URL(string: feed) {
-            fetchCustomFeed(url: url) { [weak self] result in
+            fetchStaticFeed(url: url) { [weak self] result in
                 if let result = result {
                     completion(result)
                 } else {
-                    self?.fetchGitHubLatest(completion: completion)
+                    self?.fetchGitHubCDNThenWeb(completion: completion)
                 }
             }
         } else {
-            fetchGitHubLatest(completion: completion)
+            fetchGitHubCDNThenWeb(completion: completion)
         }
     }
 
-    private func fetchCustomFeed(url: URL, completion: @escaping ([String: Any]?) -> Void) {
-        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+    private func fetchGitHubCDNThenWeb(completion: @escaping ([String: Any]) -> Void) {
+        guard let cdnURL = URL(string: Self.githubLatestFeedURL) else {
+            fetchGitHubWebLatest(completion: completion)
+            return
+        }
+        fetchStaticFeed(url: cdnURL) { [weak self] result in
+            if let result = result {
+                completion(result)
+            } else {
+                self?.fetchGitHubWebLatest(completion: completion)
+            }
+        }
+    }
+
+    private func fetchStaticFeed(url: URL, completion: @escaping ([String: Any]?) -> Void) {
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
         req.setValue("7note/\(currentVersion)", forHTTPHeaderField: "User-Agent")
 
         URLSession.shared.dataTask(with: req) { [weak self] data, response, error in
@@ -117,13 +132,14 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
         }.resume()
     }
 
-    private func fetchGitHubLatest(completion: @escaping ([String: Any]) -> Void) {
-        guard let url = URL(string: Self.githubLatestAPI) else {
-            completion(["ok": false, "error": "Invalid update URL"])
+    /// Queries github.com/.../releases/latest with Accept: application/json (no api.github.com 60/hr IP rate limit!).
+    private func fetchGitHubWebLatest(completion: @escaping ([String: Any]) -> Void) {
+        guard let url = URL(string: Self.githubLatestWebURL) else {
+            completion(["ok": false, "currentVersion": currentVersion, "error": "Invalid update URL"])
             return
         }
-        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
-        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
         req.setValue("7note/\(currentVersion)", forHTTPHeaderField: "User-Agent")
 
         URLSession.shared.dataTask(with: req) { [weak self] data, response, error in
@@ -147,56 +163,33 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
             }
             guard (200..<300).contains(http.statusCode),
                   let data = data,
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let tagName = json["tag_name"] as? String,
+                  !tagName.isEmpty else {
                 completion(["ok": false, "currentVersion": self.currentVersion, "error": "HTTP \(http.statusCode)"])
                 return
             }
 
-            let tagName = (json["tag_name"] as? String) ?? ""
             let latestVersion = tagName.replacingOccurrences(of: "^[vV]", with: "", options: .regularExpression)
-            let notes = (json["body"] as? String) ?? ""
-            let htmlURL = (json["html_url"] as? String) ?? Self.githubReleasesPage
-            let publishedAt = (json["published_at"] as? String) ?? ""
-            let assets = (json["assets"] as? [[String: Any]]) ?? []
-
-            // Prefer universal .zip for 1-click auto-install; fall back to .dmg
-            let zipAsset = assets.first { (($0["name"] as? String) ?? "").lowercased().hasSuffix(".zip") }
-            let dmgAsset = assets.first { (($0["name"] as? String) ?? "").lowercased().hasSuffix(".dmg") }
-            let chosen = zipAsset ?? dmgAsset
-            let downloadURL = (chosen?["browser_download_url"] as? String) ?? htmlURL
-            let assetName = (chosen?["name"] as? String) ?? ""
-            let canAutoInstall = assetName.lowercased().hasSuffix(".zip")
-
-            // Optional SHA-256 parsed from release notes (`SHA256: <64-hex>`)
-            let sha256 = self.extractSha256(from: notes)
-            let hasUpdate = !latestVersion.isEmpty && self.isVersion(latestVersion, newerThan: self.currentVersion)
+            let assetName = "7note-v\(latestVersion)-universal.zip"
+            let downloadURL = "https://github.com/\(Self.githubRepo)/releases/download/\(tagName)/\(assetName)"
+            let htmlURL = "https://github.com/\(Self.githubRepo)/releases/tag/\(tagName)"
+            let hasUpdate = self.isVersion(latestVersion, newerThan: self.currentVersion)
 
             completion([
                 "ok": true,
                 "hasUpdate": hasUpdate,
                 "currentVersion": self.currentVersion,
-                "latestVersion": latestVersion.isEmpty ? self.currentVersion : latestVersion,
-                "notes": notes,
-                "publishedAt": publishedAt,
+                "latestVersion": latestVersion,
+                "notes": "",
+                "publishedAt": "",
                 "downloadUrl": downloadURL,
                 "htmlUrl": htmlURL,
                 "assetName": assetName,
-                "sha256": sha256 ?? "",
-                "canAutoInstall": canAutoInstall,
+                "sha256": "",
+                "canAutoInstall": true,
             ])
         }.resume()
-    }
-
-    private func extractSha256(from text: String) -> String? {
-        guard let regex = try? NSRegularExpression(pattern: "sha256[^0-9a-fA-F]*([0-9a-fA-F]{64})", options: [.caseInsensitive]) else {
-            return nil
-        }
-        let range = NSRange(text.startIndex..., in: text)
-        guard let match = regex.firstMatch(in: text, range: range),
-              let hexRange = Range(match.range(at: 1), in: text) else {
-            return nil
-        }
-        return String(text[hexRange]).lowercased()
     }
 
     // MARK: - Download, Verify & Install

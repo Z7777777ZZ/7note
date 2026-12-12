@@ -28,16 +28,36 @@ jobs:
           chmod +x scripts/package_dmg.sh
           ./scripts/package_dmg.sh
 
-      - name: Compute release metadata
+      - name: Compute release metadata & latest.json
         id: meta
         run: |
           VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" macos/Info.plist)
           ZIP_FILE="build/7note-v${VERSION}-universal.zip"
           DMG_FILE="build/7note-v${VERSION}-universal.dmg"
+          LATEST_DMG="build/7note-universal.dmg"
+          LATEST_JSON="build/latest.json"
+          cp "$DMG_FILE" "$LATEST_DMG"
           SHA256=$(shasum -a 256 "$ZIP_FILE" | awk '{print $1}')
+          PUBDATE=$(date -u +"%Y-%m-%d")
+          python3 - "$VERSION" "$PUBDATE" "$SHA256" "$LATEST_JSON" <<'PY'
+          import json, sys
+          ver, pub, sha, out = sys.argv[1:5]
+          data = {
+              "version": ver,
+              "pubDate": pub,
+              "notes": f"7note v{ver} (macOS Universal · Apple Silicon & Intel)\n- 零限流检查更新与一键升级\n- 体验优化与稳定性提升",
+              "url": f"https://github.com/Z7777777ZZ/7note/releases/download/v{ver}/7note-v{ver}-universal.zip",
+              "htmlUrl": f"https://github.com/Z7777777ZZ/7note/releases/tag/v{ver}",
+              "sha256": sha,
+          }
+          with open(out, "w", encoding="utf-8") as f:
+              json.dump(data, f, ensure_ascii=False, indent=2)
+          PY
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "zip_file=$ZIP_FILE" >> "$GITHUB_OUTPUT"
           echo "dmg_file=$DMG_FILE" >> "$GITHUB_OUTPUT"
+          echo "latest_dmg=$LATEST_DMG" >> "$GITHUB_OUTPUT"
+          echo "latest_json=$LATEST_JSON" >> "$GITHUB_OUTPUT"
           echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
 
       - name: Publish GitHub Release
@@ -50,7 +70,7 @@ jobs:
             写字，本该如此轻盈。 / *Writing, effortlessly light.*
 
             ### 安装方式 / Installation
-            1. 下载下方 `7note-v${{ steps.meta.outputs.version }}-universal.dmg`，打开后将 `7note.app` 拖入 `Applications`。
+            1. 下载下方 `7note-v${{ steps.meta.outputs.version }}-universal.dmg`（或直链 `7note-universal.dmg`），打开后将 `7note.app` 拖入 `Applications`。
             2. 首次打开如 macOS 提示「无法验证开发者」，在终端执行一次：
                ```bash
                xattr -cr /Applications/7note.app
@@ -62,3 +82,5 @@ jobs:
           files: |
             ${{ steps.meta.outputs.dmg_file }}
             ${{ steps.meta.outputs.zip_file }}
+            ${{ steps.meta.outputs.latest_dmg }}
+            ${{ steps.meta.outputs.latest_json }}

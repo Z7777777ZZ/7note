@@ -11,7 +11,10 @@
 
 <p>
   <a href="https://github.com/Z7777777ZZ/7note/releases/latest">
-    <img src="https://img.shields.io/github/v/release/Z7777777ZZ/7note?style=flat-square&color=783065&label=Download" alt="Latest Release" />
+    <img src="https://img.shields.io/github/v/release/Z7777777ZZ/7note?style=flat-square&color=783065&label=Release" alt="Latest Release" />
+  </a>
+  <a href="https://github.com/Z7777777ZZ/7note/releases/latest/download/7note-universal.dmg">
+    <img src="https://img.shields.io/github/downloads/Z7777777ZZ/7note/total?style=flat-square&color=2E9E63&label=Downloads" alt="Total Downloads" />
   </a>
   <img src="https://img.shields.io/badge/macOS-13%2B%20Universal-121015?style=flat-square&logo=apple&logoColor=white" alt="macOS 13+ Universal" />
   <img src="https://img.shields.io/badge/Size-~3.4%20MB-2E9E63?style=flat-square" alt="App Size ~3.4 MB" />
@@ -22,7 +25,7 @@
 </p>
 
 <p>
-  <strong>简体中文</strong> · <a href="README_EN.md">English</a> · <a href="https://github.com/Z7777777ZZ/7note/releases/latest">下载最新版 DMG</a> · <a href="https://github.com/Z7777777ZZ/7note/issues">反馈与建议</a>
+  <strong>简体中文</strong> · <a href="README_EN.md">English</a> · <a href="https://github.com/Z7777777ZZ/7note/releases/latest/download/7note-universal.dmg">一键直下最新版 DMG</a> · <a href="https://github.com/Z7777777ZZ/7note/releases">所有版本</a> · <a href="https://github.com/Z7777777ZZ/7note/issues">反馈与建议</a>
 </p>
 
 <br/>
