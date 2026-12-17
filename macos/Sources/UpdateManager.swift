@@ -14,13 +14,15 @@ struct ReleaseUpdateInfo {
     let canAutoInstall: Bool
 }
 
-/// Zero-dependency native updater backed by GitHub Releases (with optional custom mirror feed fallback).
+/// Zero-dependency native updater backed by GitHub Releases + global jsDelivr CDN fallback (China-friendly, zero rate limit).
 final class UpdateManager: NSObject, URLSessionDownloadDelegate {
     static let shared = UpdateManager()
 
     static let githubRepo = "Z7777777ZZ/7note"
     static let githubLatestFeedURL = "https://github.com/\(githubRepo)/releases/latest/download/latest.json"
+    static let jsDelivrPackagesURL = "https://data.jsdelivr.com/v1/packages/gh/\(githubRepo)"
     static let githubLatestWebURL = "https://github.com/\(githubRepo)/releases/latest"
+    static let githubApiLatestURL = "https://api.github.com/repos/\(githubRepo)/releases/latest"
     static let githubReleasesPage = "https://github.com/\(githubRepo)/releases"
 
     private let lock = NSLock()
@@ -30,9 +32,19 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
     private var pendingExpectedSha256: String?
     private var pendingHtmlURL: String?
 
+    private lazy var checkSession: URLSession = {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        cfg.timeoutIntervalForRequest = 8
+        cfg.timeoutIntervalForResource = 12
+        cfg.waitsForConnectivity = false
+        return URLSession(configuration: cfg)
+    }()
+
     private lazy var downloadSession: URLSession = {
         let cfg = URLSessionConfiguration.default
-        cfg.timeoutIntervalForRequest = 30
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        cfg.timeoutIntervalForRequest = 25
         cfg.timeoutIntervalForResource = 300
         return URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
     }()
@@ -63,7 +75,7 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
         return cleaned.split(separator: ".").map { Int($0) ?? 0 }
     }
 
-    // MARK: - Check for Updates (Zero-Rate-Limit Chain: Custom Feed -> GitHub CDN latest.json -> GitHub Web JSON)
+    // MARK: - Check for Updates (Custom Feed -> Parallel [GitHub latest.json + jsDelivr CDN] -> GitHub Web Redirect/JSON -> GitHub API)
 
     func checkForUpdates(completion: @escaping ([String: Any]) -> Void) {
         let customFeed = UserDefaults.standard.string(forKey: "sevenNote.customUpdateFeedURL")?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -72,33 +84,77 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
                 if let result = result {
                     completion(result)
                 } else {
-                    self?.fetchGitHubCDNThenWeb(completion: completion)
+                    self?.fetchPrimarySources(completion: completion)
                 }
             }
         } else {
-            fetchGitHubCDNThenWeb(completion: completion)
+            fetchPrimarySources(completion: completion)
         }
     }
 
-    private func fetchGitHubCDNThenWeb(completion: @escaping ([String: Any]) -> Void) {
-        guard let cdnURL = URL(string: Self.githubLatestFeedURL) else {
-            fetchGitHubWebLatest(completion: completion)
-            return
-        }
-        fetchStaticFeed(url: cdnURL) { [weak self] result in
-            if let result = result {
-                completion(result)
-            } else {
-                self?.fetchGitHubWebLatest(completion: completion)
+    /// Queries GitHub CDN latest.json and jsDelivr global CDN concurrently so users in mainland China never stall on GitHub timeouts.
+    private func fetchPrimarySources(completion: @escaping ([String: Any]) -> Void) {
+        let stateLock = NSLock()
+        var ghResult: [String: Any]?
+        var jsdResult: [String: Any]?
+        var finished = false
+        var completedCount = 0
+
+        let finalizeIfReady: () -> Void = {
+            stateLock.lock()
+            defer { stateLock.unlock() }
+            if finished { return }
+            // Prefer GitHub latest.json immediately when available (contains sha256 + release notes)
+            if let gh = ghResult {
+                finished = true
+                completion(gh)
+                return
             }
+            if completedCount >= 2 {
+                if let jsd = jsdResult {
+                    finished = true
+                    completion(jsd)
+                    return
+                }
+                finished = true
+                self.fetchGitHubWebLatest { [weak self] webRes in
+                    if (webRes["ok"] as? Bool) == true {
+                        completion(webRes)
+                    } else {
+                        self?.fetchGitHubApiLatest(fallbackError: webRes["error"] as? String, completion: completion)
+                    }
+                }
+            }
+        }
+
+        if let cdnURL = URL(string: Self.githubLatestFeedURL) {
+            fetchStaticFeed(url: cdnURL) { result in
+                stateLock.lock()
+                ghResult = result
+                completedCount += 1
+                stateLock.unlock()
+                finalizeIfReady()
+            }
+        } else {
+            stateLock.lock()
+            completedCount += 1
+            stateLock.unlock()
+        }
+
+        fetchJsDelivrLatest { result in
+            stateLock.lock()
+            jsdResult = result
+            completedCount += 1
+            stateLock.unlock()
+            finalizeIfReady()
         }
     }
 
     private func fetchStaticFeed(url: URL, completion: @escaping ([String: Any]?) -> Void) {
-        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
         req.setValue("7note/\(currentVersion)", forHTTPHeaderField: "User-Agent")
 
-        URLSession.shared.dataTask(with: req) { [weak self] data, response, error in
+        checkSession.dataTask(with: req) { [weak self] data, response, error in
             guard let self = self,
                   error == nil,
                   let http = response as? HTTPURLResponse,
@@ -132,24 +188,87 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
         }.resume()
     }
 
-    /// Queries github.com/.../releases/latest with Accept: application/json (no api.github.com 60/hr IP rate limit!).
+    /// Queries jsDelivr's GitHub tag registry (globally distributed CDN, reliable in mainland China without proxy, no rate limit).
+    private func fetchJsDelivrLatest(completion: @escaping ([String: Any]?) -> Void) {
+        guard let url = URL(string: Self.jsDelivrPackagesURL) else {
+            completion(nil)
+            return
+        }
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue("7note/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+
+        checkSession.dataTask(with: req) { [weak self] data, response, error in
+            guard let self = self,
+                  error == nil,
+                  let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  let data = data,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let versions = json["versions"] as? [[String: Any]] else {
+                completion(nil)
+                return
+            }
+
+            // Pick the highest semantic version among published GitHub tags
+            var bestVersion: String?
+            for entry in versions {
+                guard let v = entry["version"] as? String, !v.isEmpty else { continue }
+                if let currentBest = bestVersion {
+                    if self.isVersion(v, newerThan: currentBest) {
+                        bestVersion = v
+                    }
+                } else {
+                    bestVersion = v
+                }
+            }
+
+            guard let latestVersion = bestVersion else {
+                completion(nil)
+                return
+            }
+
+            let tagName = latestVersion.lowercased().hasPrefix("v") ? latestVersion : "v\(latestVersion)"
+            let cleanVersion = latestVersion.replacingOccurrences(of: "^[vV]", with: "", options: .regularExpression)
+            let assetName = "7note-v\(cleanVersion)-universal.zip"
+            let downloadURL = "https://github.com/\(Self.githubRepo)/releases/download/\(tagName)/\(assetName)"
+            let htmlURL = "https://github.com/\(Self.githubRepo)/releases/tag/\(tagName)"
+            let hasUpdate = self.isVersion(cleanVersion, newerThan: self.currentVersion)
+
+            completion([
+                "ok": true,
+                "hasUpdate": hasUpdate,
+                "currentVersion": self.currentVersion,
+                "latestVersion": cleanVersion,
+                "notes": "",
+                "publishedAt": "",
+                "downloadUrl": downloadURL,
+                "htmlUrl": htmlURL,
+                "assetName": assetName,
+                "sha256": "",
+                "canAutoInstall": true,
+            ])
+        }.resume()
+    }
+
+    /// Queries github.com/.../releases/latest with Accept: application/json and also parses tag from redirected URL if HTML is returned.
     private func fetchGitHubWebLatest(completion: @escaping ([String: Any]) -> Void) {
         guard let url = URL(string: Self.githubLatestWebURL) else {
             completion(["ok": false, "currentVersion": currentVersion, "error": "Invalid update URL"])
             return
         }
-        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         req.setValue("7note/\(currentVersion)", forHTTPHeaderField: "User-Agent")
 
-        URLSession.shared.dataTask(with: req) { [weak self] data, response, error in
+        checkSession.dataTask(with: req) { [weak self] data, response, error in
             guard let self = self else { return }
             if let error = error {
-                completion(["ok": false, "currentVersion": self.currentVersion, "error": error.localizedDescription])
+                completion(["ok": false, "currentVersion": self.currentVersion, "error": self.friendlyNetworkError(error)])
                 return
             }
             guard let http = response as? HTTPURLResponse else {
-                completion(["ok": false, "currentVersion": self.currentVersion, "error": "Network error"])
+                completion(["ok": false, "currentVersion": self.currentVersion, "error": "网络请求异常"])
                 return
             }
             if http.statusCode == 404 {
@@ -161,11 +280,21 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
                 ])
                 return
             }
-            guard (200..<300).contains(http.statusCode),
-                  let data = data,
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let tagName = json["tag_name"] as? String,
-                  !tagName.isEmpty else {
+
+            var resolvedTag: String?
+            if (200..<300).contains(http.statusCode),
+               let data = data,
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let tag = json["tag_name"] as? String,
+               !tag.isEmpty {
+                resolvedTag = tag
+            } else if let finalPath = http.url?.path,
+                      let range = finalPath.range(of: "/releases/tag/") {
+                let tag = String(finalPath[range.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
+                if !tag.isEmpty { resolvedTag = tag }
+            }
+
+            guard let tagName = resolvedTag else {
                 completion(["ok": false, "currentVersion": self.currentVersion, "error": "HTTP \(http.statusCode)"])
                 return
             }
@@ -190,6 +319,80 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
                 "canAutoInstall": true,
             ])
         }.resume()
+    }
+
+    private func fetchGitHubApiLatest(fallbackError: String?, completion: @escaping ([String: Any]) -> Void) {
+        guard let url = URL(string: Self.githubApiLatestURL) else {
+            completion(["ok": false, "currentVersion": currentVersion, "error": fallbackError ?? "网络错误"])
+            return
+        }
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        req.setValue("7note/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+
+        checkSession.dataTask(with: req) { [weak self] data, response, error in
+            guard let self = self else { return }
+            guard error == nil,
+                  let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  let data = data,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let tagName = json["tag_name"] as? String,
+                  !tagName.isEmpty else {
+                let errMsg = error.map { self.friendlyNetworkError($0) } ?? fallbackError ?? "无法连接更新服务器"
+                completion(["ok": false, "currentVersion": self.currentVersion, "error": errMsg])
+                return
+            }
+
+            let latestVersion = tagName.replacingOccurrences(of: "^[vV]", with: "", options: .regularExpression)
+            let notes = (json["body"] as? String) ?? ""
+            let pubDate = (json["published_at"] as? String) ?? ""
+            let htmlURL = (json["html_url"] as? String) ?? "https://github.com/\(Self.githubRepo)/releases/tag/\(tagName)"
+            var downloadURL = "https://github.com/\(Self.githubRepo)/releases/download/\(tagName)/7note-v\(latestVersion)-universal.zip"
+            var assetName = "7note-v\(latestVersion)-universal.zip"
+
+            if let assets = json["assets"] as? [[String: Any]],
+               let zipAsset = assets.first(where: { (($0["name"] as? String) ?? "").lowercased().hasSuffix(".zip") }),
+               let dl = zipAsset["browser_download_url"] as? String,
+               let name = zipAsset["name"] as? String {
+                downloadURL = dl
+                assetName = name
+            }
+
+            let hasUpdate = self.isVersion(latestVersion, newerThan: self.currentVersion)
+            completion([
+                "ok": true,
+                "hasUpdate": hasUpdate,
+                "currentVersion": self.currentVersion,
+                "latestVersion": latestVersion,
+                "notes": notes,
+                "publishedAt": pubDate,
+                "downloadUrl": downloadURL,
+                "htmlUrl": htmlURL,
+                "assetName": assetName,
+                "sha256": "",
+                "canAutoInstall": assetName.lowercased().hasSuffix(".zip"),
+            ])
+        }.resume()
+    }
+
+    private func friendlyNetworkError(_ error: Error) -> String {
+        let ns = error as NSError
+        if ns.domain == NSURLErrorDomain {
+            switch ns.code {
+            case NSURLErrorNotConnectedToInternet:
+                return "当前网络不可用"
+            case NSURLErrorTimedOut:
+                return "连接超时，请检查网络或代理"
+            case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed:
+                return "无法解析更新服务器域名"
+            case NSURLErrorCannotConnectToHost, NSURLErrorNetworkConnectionLost, NSURLErrorSecureConnectionFailed:
+                return "无法连接更新服务器，请检查网络或代理"
+            default:
+                break
+            }
+        }
+        return error.localizedDescription
     }
 
     // MARK: - Download, Verify & Install
@@ -270,6 +473,12 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
         lock.unlock()
 
         guard let completion = completion else { return }
+
+        // Check HTTP status so an HTML error page doesn't try to unzip
+        if let http = downloadTask.response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            completion(["ok": false, "error": "下载更新包失败 (HTTP \(http.statusCode))"])
+            return
+        }
 
         // Verify SHA-256 if provided
         if let expected = expectedSha, !expected.isEmpty {
@@ -392,7 +601,7 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
         progressHandler = nil
         self.downloadTask = nil
         lock.unlock()
-        completion?(["ok": false, "error": error.localizedDescription])
+        completion?(["ok": false, "error": friendlyNetworkError(error)])
     }
 
     private func findAppBundle(in dir: URL) -> URL? {

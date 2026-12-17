@@ -172,8 +172,12 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'update.installing': '正在校验并安装，即将自动重启…',
     'update.upToDate': '当前已是最新版本 (v{v})',
     'update.checkFailed': '检查更新失败：{err}',
+    'update.openReleases': '前往 Releases',
     'update.installFailed': '更新失败：{err}',
     'update.noNotes': '包含体验优化与稳定性提升。',
+    'link.anchorNotFound': '未找到文档内标题：{anchor}',
+    'link.needsSave': '请先保存当前文档，才能跳转相对路径链接',
+    'link.notFound': '找不到目标文件：{path}',
 
     // Toasts
     'toast.reveal': '在访达中显示',
@@ -372,8 +376,12 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'update.installing': 'Verifying & installing, relaunching…',
     'update.upToDate': 'You are up to date (v{v})',
     'update.checkFailed': 'Update check failed: {err}',
+    'update.openReleases': 'Open Releases',
     'update.installFailed': 'Update failed: {err}',
     'update.noNotes': 'Includes refinements and stability improvements.',
+    'link.anchorNotFound': 'Heading anchor not found: {anchor}',
+    'link.needsSave': 'Save this note first to open relative file links',
+    'link.notFound': 'Target file not found: {path}',
 
     // Toasts
     'toast.reveal': 'Show in Finder',

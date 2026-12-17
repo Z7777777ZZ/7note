@@ -41,7 +41,7 @@ final class DroppableWebView: WKWebView {
     }
 }
 
-final class MainWindowController: NSWindowController, NSWindowDelegate {
+final class MainWindowController: NSWindowController, NSWindowDelegate, WKNavigationDelegate {
     let windowId: String
     let bridge: WebBridge
     var onThemeSynced: ((String) -> Void)?
@@ -104,6 +104,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
         super.init(window: win)
 
+        self.webView.navigationDelegate = self
+
         win.delegate = self
         win.contentView = webView
         if autosaveFrame && initialFrame == nil {
@@ -165,6 +167,28 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         bridge.sendCommand(type: "flushSession")
         onWindowClosed?(self)
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+    ) {
+        guard let url = navigationAction.request.url else {
+            decisionHandler(.allow)
+            return
+        }
+        let scheme = url.scheme?.lowercased() ?? ""
+        if scheme == "app" || scheme == "about" || scheme == "blob" || scheme == "data" {
+            decisionHandler(.allow)
+            return
+        }
+        if ["http", "https", "mailto", "tel"].contains(scheme) {
+            NSWorkspace.shared.open(url)
+            decisionHandler(.cancel)
+            return
+        }
+        decisionHandler(.cancel)
     }
 
     private func applyNativeTheme(theme: String, appearance: String, chromeHex: String) {

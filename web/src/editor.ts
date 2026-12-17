@@ -9,6 +9,16 @@ import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import StarterKit from '@tiptap/starter-kit';
 import { common, createLowlight } from 'lowlight';
+import {
+  HtmlBlock,
+  InlineHtmlImage,
+  KbdMark,
+  refreshHtmlBlockPreviews,
+  setHtmlRuntimeContext,
+  SubscriptMark,
+  SuperscriptMark,
+} from './html';
+import { closeLinkPopover, openLinkPopover } from './linkPopover';
 import { BlockMath, closeMathPopover, InlineMath } from './math';
 import type { CopiedFormat, FormattingState, OutlineItem } from './types';
 
@@ -877,7 +887,15 @@ const GeminiTaskItem = TaskItem.extend({
 
 function looksLikeMarkdown(text: string): boolean {
   if (text.length < 2) return false;
-  return /(^#{1,6}\s|^>\s|^[-*+]\s|^\d+\.\s|^```|\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\)|^\|.+\||\$[^\s$][^$\n]*\$|\$\$|\\\(.*\\\)|\\\[[\s\S]*\\\])/m.test(text);
+  return /(^#{1,6}\s|^>\s|^[-*+]\s|^\d+\.\s|^```|\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\)|^\|.+\||\$[^\s$][^$\n]*\$|\$\$|\\\(.*\\\)|\\\[[\s\S]*\\\]|^\s*<(?:h[1-6]|div|p|details|center|table|figure|img|a)\b)/m.test(text);
+}
+
+function slugifyHeading(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/[\u2000-\u206f\u2e00-\u2e7f\\'!"#$%&()*+,./:;<=>?@[\]^`{|}~。，、；：？！「」『』（）《》【】]/g, '')
+    .replace(/\s+/g, '-');
 }
 
 export interface MarkdownEditorOptions {
@@ -892,6 +910,23 @@ export class MarkdownEditor {
   private suppressUpdate = false;
 
   constructor(opts: MarkdownEditorOptions) {
+    setHtmlRuntimeContext({
+      resolveMediaSrc: (rawSrc) => resolveDisplayImageSrc(rawSrc, activeImageBaseDir, activeRemoteHostId),
+      onOpenLink: (href) => opts.onOpenLink(href),
+    });
+
+    // Track Cmd/Ctrl modifier so hovering any link shows pointer affordance
+    const syncModKey = (pressed: boolean) => {
+      document.body.classList.toggle('is-mod-key', pressed);
+    };
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Meta' || e.key === 'Control') syncModKey(true);
+    });
+    window.addEventListener('keyup', (e) => {
+      if (e.key === 'Meta' || e.key === 'Control') syncModKey(false);
+    });
+    window.addEventListener('blur', () => syncModKey(false));
+
     this.editor = new Editor({
       element: opts.element,
       extensions: [
@@ -900,6 +935,15 @@ export class MarkdownEditor {
           link: {
             openOnClick: false,
             autolink: true,
+            markdownLinks: true,
+            isAllowedUri: (url) => {
+              const cleaned = (url || '').replace(/[\u0000-\u001f\u007f\s]+/g, '').toLowerCase();
+              if (!cleaned) return false;
+              if (cleaned.startsWith('javascript:') || cleaned.startsWith('vbscript:') || cleaned.startsWith('data:')) {
+                return false;
+              }
+              return true;
+            },
           },
         }),
         GeminiCodeBlock.configure({
@@ -913,6 +957,11 @@ export class MarkdownEditor {
         TableHeader,
         TableCell,
         GeminiImage.configure({ allowBase64: true }),
+        InlineHtmlImage,
+        HtmlBlock,
+        KbdMark,
+        SubscriptMark,
+        SuperscriptMark,
         TextColor,
         TextHighlight,
         InlineMath,
@@ -930,15 +979,34 @@ export class MarkdownEditor {
       contentType: 'markdown',
       editorProps: {
         handleClick: (_view, _pos, event) => {
-          const anchor = (event.target as HTMLElement | null)?.closest('a');
-          if (anchor && (event.metaKey || event.ctrlKey)) {
-            const href = anchor.getAttribute('href');
-            if (href) {
-              event.preventDefault();
-              opts.onOpenLink(href);
-              return true;
-            }
+          const anchor = (event.target as HTMLElement | null)?.closest('a') as HTMLAnchorElement | null;
+          if (!anchor) {
+            closeLinkPopover();
+            return false;
           }
+          // Links inside HtmlBlock are already handled directly by HtmlBlock's preview click listener
+          if (anchor.closest('.html-block-node')) return false;
+          const href = anchor.getAttribute('href');
+          if (!href) return false;
+
+          if (event.metaKey || event.ctrlKey) {
+            event.preventDefault();
+            closeLinkPopover();
+            opts.onOpenLink(href);
+            return true;
+          }
+
+          // Normal single click: keep cursor editable AND pop up a clean 1-click "打开 ↗" link card
+          window.setTimeout(() => {
+            if (anchor.isConnected) {
+              openLinkPopover({
+                editor: this.editor,
+                anchor,
+                href,
+                onOpenLink: opts.onOpenLink,
+              });
+            }
+          }, 0);
           return false;
         },
         handleDrop: (view, event) => {
@@ -1017,10 +1085,12 @@ export class MarkdownEditor {
 
   setBaseDir(dir: string | null): void {
     activeImageBaseDir = dir;
+    refreshHtmlBlockPreviews(this.editor);
   }
 
   setRemoteHost(hostId: string | null): void {
     activeRemoteHostId = hostId;
+    refreshHtmlBlockPreviews(this.editor);
   }
 
   getMarkdown(): string {
@@ -1040,8 +1110,11 @@ export class MarkdownEditor {
   getExportHTML(): string {
     const clone = this.editor.view.dom.cloneNode(true) as HTMLElement;
 
-    // Strip interactive handles, size badges, copy buttons, fold controls, and search highlights
-    clone.querySelectorAll('.image-handle, .image-size-badge, .code-copy-btn, .heading-fold-btn, .heading-fold-pill').forEach((el) => el.remove());
+    // Strip interactive handles, size badges, copy buttons, fold controls, HTML edit chrome, and search highlights
+    clone.querySelectorAll('.image-handle, .image-size-badge, .code-copy-btn, .heading-fold-btn, .heading-fold-pill, .html-block-badge, .html-block-editor').forEach((el) => el.remove());
+    clone.querySelectorAll<HTMLElement>('.html-block-preview-wrap').forEach((el) => {
+      el.classList.remove('hidden');
+    });
     clone.querySelectorAll('.search-match, .search-match-active').forEach((el) => {
       el.classList.remove('search-match', 'search-match-active');
     });
@@ -1110,6 +1183,7 @@ export class MarkdownEditor {
 
   setMarkdown(markdown: string): void {
     closeMathPopover();
+    closeLinkPopover();
     this.suppressUpdate = true;
     try {
       this.editor.commands.setContent(markdown || '', {
@@ -1177,6 +1251,40 @@ export class MarkdownEditor {
     const domAt = this.editor.view.domAtPos(clamped);
     const el = domAt.node instanceof HTMLElement ? domAt.node : domAt.node.parentElement;
     el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  scrollToHeadingAnchor(rawHash: string): boolean {
+    const raw = rawHash.replace(/^#/, '');
+    if (!raw) return false;
+    let decoded = raw;
+    try {
+      decoded = decodeURIComponent(raw);
+    } catch {
+      decoded = raw;
+    }
+    const targetNorm = decoded.trim().toLowerCase();
+    const targetSlug = slugifyHeading(decoded);
+
+    const outline = this.extractOutline();
+    const exact = outline.find(
+      (item) =>
+        item.text.trim().toLowerCase() === targetNorm ||
+        slugifyHeading(item.text) === targetSlug,
+    );
+    if (exact) {
+      this.scrollToPos(exact.pos);
+      return true;
+    }
+
+    // Also search HTML block headings / elements with matching id or text
+    const htmlMatch = this.editor.view.dom.querySelector<HTMLElement>(
+      `[id="${CSS.escape(decoded)}"], [id="${CSS.escape(targetSlug)}"]`,
+    );
+    if (htmlMatch) {
+      htmlMatch.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return true;
+    }
+    return false;
   }
 
   setSearch(query: string, activeIndex: number): { total: number; current: number } {

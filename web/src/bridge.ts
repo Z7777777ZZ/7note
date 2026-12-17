@@ -141,6 +141,34 @@ export const nativeBridge = {
     }
   },
 
+  async openLocalPath(
+    path: string,
+    baseFilePath: string | null,
+  ): Promise<{
+    ok: boolean;
+    file?: { filePath: string; title: string; content: string };
+    openedExternally?: boolean;
+    notFound?: boolean;
+    needsBaseFile?: boolean;
+    resolvedPath?: string;
+    error?: string;
+  }> {
+    if (!isNativeApp()) {
+      return { ok: false, error: '仅在 macOS 客户端中支持本地路径跳转' };
+    }
+    return (
+      (await invoke<{
+        ok: boolean;
+        file?: { filePath: string; title: string; content: string };
+        openedExternally?: boolean;
+        notFound?: boolean;
+        needsBaseFile?: boolean;
+        resolvedPath?: string;
+        error?: string;
+      }>('openLocalPath', { path, baseFilePath })) ?? { ok: false }
+    );
+  },
+
   async exportPdf(params: {
     html: string;
     suggestedName: string;
@@ -192,7 +220,7 @@ export const nativeBridge = {
       docxDir: '~/Desktop/Master/Project/7note/word',
       isDefaultMarkdownApp: true,
       defaultAppName: '7note',
-      appVersion: '1.0.2',
+      appVersion: '1.0.3',
     };
   },
 
@@ -358,7 +386,7 @@ export const nativeBridge = {
   },
 
   async checkUpdates(): Promise<UpdateCheckResult> {
-    if (!isNativeApp()) return { ok: true, hasUpdate: false, currentVersion: '1.0.2', latestVersion: '1.0.2' };
+    if (!isNativeApp()) return { ok: true, hasUpdate: false, currentVersion: '1.0.3', latestVersion: '1.0.3' };
     return (await invoke<UpdateCheckResult>('checkUpdates')) ?? { ok: false, error: 'Network error' };
   },
 

@@ -250,7 +250,7 @@ class SevenNoteApp {
         this.updateTableBar();
         this.updateFormatBarState();
       },
-      onOpenLink: (url) => nativeBridge.openExternalUrl(url),
+      onOpenLink: (url) => void this.handleOpenLink(url),
     });
 
     this.buildFormatSwatches();
@@ -2725,6 +2725,122 @@ class SevenNoteApp {
     }, 4500);
   }
 
+  private resolvePosixPath(baseFile: string, relPath: string): string {
+    const cleanRel = (() => {
+      try {
+        return decodeURIComponent(relPath);
+      } catch {
+        return relPath;
+      }
+    })();
+    if (cleanRel.startsWith('/')) return cleanRel;
+    const baseDir = baseFile.includes('/') ? baseFile.slice(0, baseFile.lastIndexOf('/')) : '';
+    const combined = baseDir ? `${baseDir}/${cleanRel}` : cleanRel;
+    const stack: string[] = [];
+    for (const part of combined.split('/')) {
+      if (!part || part === '.') continue;
+      if (part === '..') stack.pop();
+      else stack.push(part);
+    }
+    return `/${stack.join('/')}`;
+  }
+
+  private async handleOpenLink(rawHref: string): Promise<void> {
+    const href = rawHref.trim();
+    if (!href) return;
+
+    // 1. In-document heading anchor (#section)
+    if (href.startsWith('#')) {
+      if (!this.mdEditor.scrollToHeadingAnchor(href)) {
+        this.showToast(this.t('link.anchorNotFound', { anchor: href }));
+      }
+      return;
+    }
+
+    // 2. External web / mailto / tel links
+    if (/^(https?:|mailto:|tel:)/i.test(href)) {
+      nativeBridge.openExternalUrl(href);
+      return;
+    }
+    if (/^www\./i.test(href)) {
+      nativeBridge.openExternalUrl(`https://${href}`);
+      return;
+    }
+
+    // 3. Relative or local/remote file links (with optional #anchor)
+    const hashIdx = href.indexOf('#');
+    const pathPart = (hashIdx >= 0 ? href.slice(0, hashIdx) : href).trim();
+    const anchorPart = hashIdx >= 0 ? href.slice(hashIdx) : '';
+    if (!pathPart) {
+      if (anchorPart) this.mdEditor.scrollToHeadingAnchor(anchorPart);
+      return;
+    }
+
+    const active = this.getActiveTab();
+
+    // 3A. Remote SSH file relative navigation
+    if (active.remote) {
+      const targetRemotePath = this.resolvePosixPath(active.remote.remotePath, pathPart);
+      const existing = this.tabs.find(
+        (t) => t.remote?.hostId === active.remote!.hostId && t.remote?.remotePath === targetRemotePath,
+      );
+      if (existing) {
+        this.selectTab(existing.id);
+        if (anchorPart) {
+          window.setTimeout(() => this.mdEditor.scrollToHeadingAnchor(anchorPart), 40);
+        }
+        return;
+      }
+
+      const res = await nativeBridge.sshReadFile(active.remote.hostId, targetRemotePath);
+      if (!res.ok || typeof res.content !== 'string') {
+        this.showToast(this.t('link.notFound', { path: pathPart }));
+        return;
+      }
+      this.syncActiveTabContentFromEditor();
+      const tabId = `tab_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const newTab: NoteTab = {
+        id: tabId,
+        title: res.title || targetRemotePath.split('/').pop() || 'README.md',
+        filePath: null,
+        remote: {
+          hostId: active.remote.hostId,
+          hostAlias: active.remote.hostAlias,
+          remotePath: res.remotePath || targetRemotePath,
+          mtime: res.mtime ?? 0,
+        },
+        content: res.content,
+        savedContent: res.content,
+        isDraft: false,
+        scrollTop: 0,
+      };
+      this.tabs.push(newTab);
+      this.activeTabId = newTab.id;
+      this.loadActiveTabIntoEditor();
+      this.renderChrome();
+      this.scheduleSaveSession();
+      if (anchorPart) {
+        window.setTimeout(() => this.mdEditor.scrollToHeadingAnchor(anchorPart), 40);
+      }
+      return;
+    }
+
+    // 3B. Local file navigation (opens .md/.txt in a 7note tab, other files/folders natively)
+    const res = await nativeBridge.openLocalPath(pathPart, active.filePath);
+    if (res.ok && res.file) {
+      this.openExternalFiles([res.file]);
+      if (anchorPart) {
+        window.setTimeout(() => this.mdEditor.scrollToHeadingAnchor(anchorPart), 40);
+      }
+    } else if (res.ok && res.openedExternally) {
+      // Opened in default macOS app / Finder
+    } else if (res.needsBaseFile) {
+      this.showToast(this.t('link.needsSave'));
+    } else {
+      this.showToast(this.t('link.notFound', { path: pathPart }));
+    }
+  }
+
   private async checkForUpdates(manual: boolean): Promise<void> {
     if (manual) {
       this.elBtnCheckUpdates.disabled = true;
@@ -2738,7 +2854,11 @@ class SevenNoteApp {
 
     if (!res.ok) {
       if (manual) {
-        this.showToast(this.t('update.checkFailed', { err: res.error || 'Network error' }));
+        this.showToast(
+          this.t('update.checkFailed', { err: res.error || 'Network error' }),
+          this.t('update.openReleases'),
+          () => nativeBridge.openExternalUrl('https://github.com/Z7777777ZZ/7note/releases'),
+        );
       }
       return;
     }

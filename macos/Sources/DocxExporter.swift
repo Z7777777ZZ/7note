@@ -213,6 +213,20 @@ final class DocxExporter {
         case "image":
             return renderImageParagraph(attrs: attrs)
 
+        case "htmlBlock":
+            let rawHtml = (attrs["html"] as? String) ?? ""
+            let plainText = rawHtml
+                .replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+                .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !plainText.isEmpty else { return "" }
+            return """
+            <w:p>
+              <w:pPr><w:pStyle w:val="Normal"/></w:pPr>
+              <w:r><w:t xml:space="preserve">\(escapeXML(plainText))</w:t></w:r>
+            </w:p>
+            """
+
         case "blockMath":
             let latex = (attrs["latex"] as? String) ?? ""
             let omml = LatexToOmml.convert(latex, displayMode: true)

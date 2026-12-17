@@ -261,13 +261,68 @@ final class WebBridge: NSObject, WKScriptMessageHandler {
 
         case "openExternalUrl":
             if let dict = payload as? [String: Any],
-               let raw = dict["url"] as? String,
-               let url = URL(string: raw),
-               let scheme = url.scheme?.lowercased(),
-               ["http", "https", "mailto"].contains(scheme) {
-                NSWorkspace.shared.open(url)
+               let raw = dict["url"] as? String {
+                let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                let url = URL(string: trimmed)
+                    ?? trimmed.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed).flatMap { URL(string: $0) }
+                if let url = url,
+                   let scheme = url.scheme?.lowercased(),
+                   ["http", "https", "mailto", "tel"].contains(scheme) {
+                    NSWorkspace.shared.open(url)
+                    reply(callbackId, result: ["ok": true])
+                } else {
+                    reply(callbackId, result: ["ok": false, "error": "不支持的链接格式"])
+                }
+            } else {
+                reply(callbackId, result: ["ok": false])
             }
-            reply(callbackId, result: true)
+
+        case "openLocalPath":
+            guard let dict = payload as? [String: Any],
+                  let rawPath = dict["path"] as? String else {
+                reply(callbackId, result: ["ok": false, "error": "缺少文件路径"])
+                return
+            }
+            let baseFilePath = dict["baseFilePath"] as? String
+            var decodedPath = rawPath.removingPercentEncoding ?? rawPath
+            if decodedPath.hasPrefix("file://") {
+                if let fileURL = URL(string: rawPath), fileURL.isFileURL {
+                    decodedPath = fileURL.path
+                } else {
+                    decodedPath = String(decodedPath.dropFirst("file://".count))
+                }
+            }
+            if decodedPath.hasPrefix("~/") {
+                decodedPath = (decodedPath as NSString).expandingTildeInPath
+            }
+
+            let targetURL: URL
+            if decodedPath.hasPrefix("/") {
+                targetURL = URL(fileURLWithPath: decodedPath).standardizedFileURL
+            } else if let base = baseFilePath, !base.isEmpty {
+                let baseDir = URL(fileURLWithPath: base).deletingLastPathComponent()
+                targetURL = baseDir.appendingPathComponent(decodedPath).standardizedFileURL
+            } else {
+                reply(callbackId, result: ["ok": false, "needsBaseFile": true])
+                return
+            }
+
+            let fm = FileManager.default
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: targetURL.path, isDirectory: &isDir) else {
+                reply(callbackId, result: ["ok": false, "notFound": true, "resolvedPath": targetURL.path])
+                return
+            }
+
+            let mdExts: Set<String> = ["md", "markdown", "mdown", "mkd", "txt"]
+            if !isDir.boolValue,
+               mdExts.contains(targetURL.pathExtension.lowercased()),
+               let fileObj = Self.readMarkdownFile(at: targetURL) {
+                reply(callbackId, result: ["ok": true, "file": fileObj])
+            } else {
+                NSWorkspace.shared.open(targetURL)
+                reply(callbackId, result: ["ok": true, "openedExternally": true, "resolvedPath": targetURL.path])
+            }
 
         case "exportPdf":
             guard let dict = payload as? [String: Any],
