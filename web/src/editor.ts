@@ -3,6 +3,7 @@ import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import Image from '@tiptap/extension-image';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table';
+import { CellSelection, TableMap } from '@tiptap/pm/tables';
 import { Placeholder } from '@tiptap/extensions';
 import { Markdown } from '@tiptap/markdown';
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
@@ -890,6 +891,97 @@ function looksLikeMarkdown(text: string): boolean {
   return /(^#{1,6}\s|^>\s|^[-*+]\s|^\d+\.\s|^```|\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\)|^\|.+\||\$[^\s$][^$\n]*\$|\$\$|\\\(.*\\\)|\\\[[\s\S]*\\\]|^\s*<(?:h[1-6]|div|p|details|center|table|figure|img|a)\b)/m.test(text);
 }
 
+/**
+ * Escapes unescaped `|` inside inline `$...$` math spans on GFM table lines so
+ * Marked doesn't split `$P(y | x)$` across two table columns on import/paste.
+ */
+function preprocessMarkdownTables(md: string): string {
+  if (!md || !md.includes('|') || !md.includes('$')) return md;
+  const lines = md.split('\n');
+  let inFence = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence || !line.includes('|') || !line.includes('$')) continue;
+    // Skip separator rows like | :--- | ---: |
+    if (/^\s*\|?[\s:|-]+\|?\s*$/.test(line)) continue;
+    lines[i] = line.replace(/(?<!\\)\$([^$\n]+?)(?<!\\)\$/g, (full, body: string) => {
+      if (!body.includes('|')) return full;
+      const escaped = body.replace(/(?<!\\)\|/g, '\\|');
+      return `$${escaped}$`;
+    });
+  }
+  return lines.join('\n');
+}
+
+/** Custom Table with ergonomic exit shortcuts (⌘Enter & ↓ at bottom of doc) */
+const GeminiTable = Table.extend({
+  addKeyboardShortcuts() {
+    return {
+      ...this.parent?.(),
+      'Mod-Enter': () => {
+        if (!this.editor.isActive('table')) return false;
+        const { state, view } = this.editor;
+        const $from = state.selection.$from;
+        for (let d = $from.depth; d > 0; d--) {
+          if ($from.node(d).type.name === 'table') {
+            const afterTablePos = $from.after(d);
+            const nextNode = state.doc.nodeAt(afterTablePos);
+            const tr = state.tr;
+            if (!nextNode || nextNode.type.name !== 'paragraph') {
+              const p = state.schema.nodes.paragraph.create();
+              tr.insert(afterTablePos, p);
+            }
+            tr.setSelection(TextSelection.near(tr.doc.resolve(afterTablePos + 1)));
+            view.dispatch(tr.scrollIntoView());
+            return true;
+          }
+        }
+        return false;
+      },
+      ArrowDown: () => {
+        if (!this.editor.isActive('table')) return false;
+        const { state, view } = this.editor;
+        const { selection } = state;
+        if (!selection.empty) return false;
+        const $from = selection.$from;
+        let tableDepth = -1;
+        let rowDepth = -1;
+        for (let d = $from.depth; d > 0; d--) {
+          const name = $from.node(d).type.name;
+          if (rowDepth === -1 && name === 'tableRow') rowDepth = d;
+          if (name === 'table') {
+            tableDepth = d;
+            break;
+          }
+        }
+        if (tableDepth === -1 || rowDepth === -1) return false;
+        const tableNode = $from.node(tableDepth);
+        const rowIndex = $from.index(tableDepth);
+        const isLastRow = rowIndex === tableNode.childCount - 1;
+        const afterTablePos = $from.after(tableDepth);
+        const isTableLastInDoc = afterTablePos >= state.doc.content.size;
+        // Only intervene when at the end of the last paragraph in the last row AND table is last in doc
+        if (!isLastRow || !isTableLastInDoc) return false;
+        const cellDepth = rowDepth + 1;
+        const cellNode = $from.node(cellDepth);
+        const isLastBlockInCell = $from.index(cellDepth) === cellNode.childCount - 1;
+        const atEndOfBlock = $from.parentOffset === $from.parent.content.size;
+        if (!isLastBlockInCell || !atEndOfBlock) return false;
+
+        const p = state.schema.nodes.paragraph.create();
+        const tr = state.tr.insert(afterTablePos, p);
+        tr.setSelection(TextSelection.near(tr.doc.resolve(afterTablePos + 1)));
+        view.dispatch(tr.scrollIntoView());
+        return true;
+      },
+    };
+  },
+});
+
 function slugifyHeading(text: string): string {
   return text
     .trim()
@@ -952,7 +1044,13 @@ export class MarkdownEditor {
         }),
         TaskList,
         GeminiTaskItem.configure({ nested: true }),
-        Table.configure({ resizable: false, renderWrapper: true }),
+        GeminiTable.configure({
+          resizable: true,
+          renderWrapper: true,
+          handleWidth: 6,
+          cellMinWidth: 72,
+          lastColumnResizable: true,
+        }),
         TableRow,
         TableHeader,
         TableCell,
@@ -1066,7 +1164,7 @@ export class MarkdownEditor {
           );
           if (!inCodeBlock && !hasRichHtml && text && looksLikeMarkdown(text)) {
             event.preventDefault();
-            this.editor.commands.insertContent(text, { contentType: 'markdown' });
+            this.editor.commands.insertContent(preprocessMarkdownTables(text), { contentType: 'markdown' });
             return true;
           }
           return false;
@@ -1110,8 +1208,9 @@ export class MarkdownEditor {
   getExportHTML(): string {
     const clone = this.editor.view.dom.cloneNode(true) as HTMLElement;
 
-    // Strip interactive handles, size badges, copy buttons, fold controls, HTML edit chrome, and search highlights
-    clone.querySelectorAll('.image-handle, .image-size-badge, .code-copy-btn, .heading-fold-btn, .heading-fold-pill, .html-block-badge, .html-block-editor').forEach((el) => el.remove());
+    // Strip interactive handles, size badges, copy buttons, fold controls, HTML edit chrome, table resize handles, and search highlights
+    clone.querySelectorAll('.image-handle, .image-size-badge, .code-copy-btn, .heading-fold-btn, .heading-fold-pill, .html-block-badge, .html-block-editor, .column-resize-handle').forEach((el) => el.remove());
+    clone.querySelectorAll('.selectedCell').forEach((el) => el.classList.remove('selectedCell'));
     clone.querySelectorAll<HTMLElement>('.html-block-preview-wrap').forEach((el) => {
       el.classList.remove('hidden');
     });
@@ -1186,7 +1285,7 @@ export class MarkdownEditor {
     closeLinkPopover();
     this.suppressUpdate = true;
     try {
-      this.editor.commands.setContent(markdown || '', {
+      this.editor.commands.setContent(preprocessMarkdownTables(markdown || ''), {
         contentType: 'markdown',
         emitUpdate: false,
       });
@@ -1312,18 +1411,156 @@ export class MarkdownEditor {
     return this.editor.isActive('table');
   }
 
+  getActiveColumnAlign(): 'left' | 'center' | 'right' | null {
+    if (!this.editor.isActive('table')) return null;
+    const cellAttrs = this.editor.getAttributes('tableCell');
+    const hdrAttrs = this.editor.getAttributes('tableHeader');
+    const raw = (cellAttrs.align || hdrAttrs.align || null) as string | null;
+    if (raw === 'left' || raw === 'center' || raw === 'right') return raw;
+    return null;
+  }
+
+  hasResizedColumns(): boolean {
+    if (!this.editor.isActive('table')) return false;
+    const { $from } = this.editor.state.selection;
+    for (let d = $from.depth; d > 0; d--) {
+      const node = $from.node(d);
+      if (node.type.name === 'table') {
+        let resized = false;
+        node.descendants((child) => {
+          if (resized) return false;
+          if ((child.type.name === 'tableCell' || child.type.name === 'tableHeader') && Array.isArray(child.attrs.colwidth) && child.attrs.colwidth.some((w: unknown) => typeof w === 'number' && w > 0)) {
+            resized = true;
+            return false;
+          }
+          return true;
+        });
+        return resized;
+      }
+    }
+    return false;
+  }
+
+  ensureTrailingParagraphIfEndingWithTable(): void {
+    const { state, view } = this.editor;
+    const last = state.doc.lastChild;
+    if (last && last.type.name === 'table') {
+      const endPos = state.doc.content.size;
+      const p = state.schema.nodes.paragraph.create();
+      const tr = state.tr.insert(endPos, p);
+      tr.setSelection(TextSelection.near(tr.doc.resolve(endPos + 1)));
+      view.dispatch(tr);
+      view.focus();
+    } else {
+      this.focus();
+    }
+  }
+
   insertTable(): void {
     this.editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
+  }
+
+  setColumnAlign(align: 'left' | 'center' | 'right'): void {
+    const { state, view } = this.editor;
+    const { selection } = state;
+    const $from = selection.$from;
+    let tableDepth = -1;
+    let cellDepth = -1;
+    for (let d = $from.depth; d > 0; d--) {
+      const name = $from.node(d).type.name;
+      if (cellDepth === -1 && (name === 'tableCell' || name === 'tableHeader')) cellDepth = d;
+      if (name === 'table') {
+        tableDepth = d;
+        break;
+      }
+    }
+    if (tableDepth === -1 || cellDepth === -1) return;
+
+    const tableNode = $from.node(tableDepth);
+    const tableStart = $from.start(tableDepth);
+    const map = TableMap.get(tableNode);
+    const colIndices = new Set<number>();
+
+    if (selection instanceof CellSelection) {
+      selection.forEachCell((_cell, pos) => {
+        const rect = map.findCell(pos - tableStart);
+        for (let c = rect.left; c < rect.right; c++) colIndices.add(c);
+      });
+    } else {
+      const cellPos = $from.before(cellDepth);
+      const rect = map.findCell(cellPos - tableStart);
+      for (let c = rect.left; c < rect.right; c++) colIndices.add(c);
+    }
+
+    const tr = state.tr;
+    const visited = new Set<number>();
+    for (let row = 0; row < map.height; row++) {
+      for (const col of colIndices) {
+        const relPos = map.map[row * map.width + col];
+        if (visited.has(relPos)) continue;
+        visited.add(relPos);
+        const absPos = tableStart + relPos;
+        const cell = tr.doc.nodeAt(absPos);
+        if (!cell) continue;
+        tr.setNodeMarkup(absPos, undefined, { ...cell.attrs, align });
+      }
+    }
+    view.dispatch(tr);
+    this.editor.commands.focus();
+  }
+
+  resetTableColumnWidths(): void {
+    const { state, view } = this.editor;
+    const { $from } = state.selection;
+    let tableDepth = -1;
+    for (let d = $from.depth; d > 0; d--) {
+      if ($from.node(d).type.name === 'table') {
+        tableDepth = d;
+        break;
+      }
+    }
+    if (tableDepth === -1) return;
+    const tableNode = $from.node(tableDepth);
+    const tableStart = $from.start(tableDepth);
+    const tr = state.tr;
+    tableNode.descendants((node, offset) => {
+      if ((node.type.name === 'tableCell' || node.type.name === 'tableHeader') && node.attrs.colwidth) {
+        tr.setNodeMarkup(tableStart + offset, undefined, { ...node.attrs, colwidth: null });
+      }
+      return true;
+    });
+    if (tr.docChanged) {
+      view.dispatch(tr);
+    }
+    this.editor.commands.focus();
   }
 
   runTableCommand(cmd: string): void {
     const chain = this.editor.chain().focus();
     switch (cmd) {
+      case 'addRowBefore':
+        chain.addRowBefore().run();
+        break;
       case 'addRowAfter':
         chain.addRowAfter().run();
         break;
+      case 'addColumnBefore':
+        chain.addColumnBefore().run();
+        break;
       case 'addColumnAfter':
         chain.addColumnAfter().run();
+        break;
+      case 'alignLeft':
+        this.setColumnAlign('left');
+        break;
+      case 'alignCenter':
+        this.setColumnAlign('center');
+        break;
+      case 'alignRight':
+        this.setColumnAlign('right');
+        break;
+      case 'resetWidths':
+        this.resetTableColumnWidths();
         break;
       case 'deleteRow':
         chain.deleteRow().run();

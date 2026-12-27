@@ -59,6 +59,10 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'find.placeholder': '查找内容...',
     'table.addRow': '+ 行',
     'table.addCol': '+ 列',
+    'table.alignLeft': '左对齐',
+    'table.alignCenter': '居中对齐',
+    'table.alignRight': '右对齐',
+    'table.resetWidths': '自动列宽',
     'table.delRow': '删行',
     'table.delCol': '删列',
     'table.delTable': '删表',
@@ -70,6 +74,7 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'fmt.painter': '格式刷',
     'fmt.painterActive': '格式刷中…',
     'fmt.painterLocked': '格式刷 · 锁定',
+    'fmt.insertTable': '插入表格',
     'fmt.clear': '清除格式',
 
     // Status bar
@@ -263,6 +268,10 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'find.placeholder': 'Find in note...',
     'table.addRow': '+ Row',
     'table.addCol': '+ Col',
+    'table.alignLeft': 'Align Left',
+    'table.alignCenter': 'Align Center',
+    'table.alignRight': 'Align Right',
+    'table.resetWidths': 'Auto Width',
     'table.delRow': 'Del Row',
     'table.delCol': 'Del Col',
     'table.delTable': 'Del Table',
@@ -274,6 +283,7 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'fmt.painter': 'Format Painter',
     'fmt.painterActive': 'Painting…',
     'fmt.painterLocked': 'Painter · Locked',
+    'fmt.insertTable': 'Insert Table',
     'fmt.clear': 'Clear Format',
 
     // Status bar

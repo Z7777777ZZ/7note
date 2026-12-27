@@ -200,7 +200,7 @@
             <span>7note</span>
           </div>
           <div class="sidebar-footer-right">
-            <span id="brand-version" class="brand-version">v1.0.2</span>
+            <span id="brand-version" class="brand-version">v1.0.4</span>
             <button id="btn-sidebar-collapse" class="sidebar-collapse-btn" type="button" title="收起侧栏 (⌘\)" data-i18n-title="tip.collapseSidebar" aria-label="收起侧栏">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="15 18 9 12 15 6" />
@@ -260,10 +260,21 @@
           </button>
         </div>
 
-        <!-- Contextual Floating Table Pill (only shown when cursor is inside a table) -->
+        <!-- Contextual Floating Table Pill (dynamically positioned so it never covers table headers) -->
         <div id="table-bar" class="table-bar hidden">
-          <button data-table-cmd="addRowAfter" class="table-bar-btn" data-i18n="table.addRow">+ 行</button>
-          <button data-table-cmd="addColumnAfter" class="table-bar-btn" data-i18n="table.addCol">+ 列</button>
+          <button data-table-cmd="addRowAfter" class="table-bar-btn" data-i18n="table.addRow" title="在下方插入一行">+ 行</button>
+          <button data-table-cmd="addColumnAfter" class="table-bar-btn" data-i18n="table.addCol" title="在右侧插入一列">+ 列</button>
+          <span class="table-bar-sep"></span>
+          <button data-table-cmd="alignLeft" data-table-align="left" class="table-bar-btn table-bar-icon" title="左对齐" data-i18n-title="table.alignLeft">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="18" y2="18"/></svg>
+          </button>
+          <button data-table-cmd="alignCenter" data-table-align="center" class="table-bar-btn table-bar-icon" title="居中对齐" data-i18n-title="table.alignCenter">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="6" y1="12" x2="18" y2="12"/><line x1="4.5" y1="18" x2="19.5" y2="18"/></svg>
+          </button>
+          <button data-table-cmd="alignRight" data-table-align="right" class="table-bar-btn table-bar-icon" title="右对齐" data-i18n-title="table.alignRight">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="6" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <button id="btn-table-reset-widths" data-table-cmd="resetWidths" class="table-bar-btn hidden" data-i18n="table.resetWidths" title="还原自动列宽">自动列宽</button>
           <span class="table-bar-sep"></span>
           <button data-table-cmd="deleteRow" class="table-bar-btn" data-i18n="table.delRow">删行</button>
           <button data-table-cmd="deleteColumn" class="table-bar-btn" data-i18n="table.delCol">删列</button>
@@ -310,6 +321,7 @@
               </svg>
               <span id="panel-format-painter-label">格式刷</span>
             </button>
+            <button id="btn-panel-insert-table" class="clear-format-btn" type="button" data-i18n="fmt.insertTable" title="插入 3×3 表格">插入表格</button>
             <button id="btn-clear-format" class="clear-format-btn" type="button" data-i18n="fmt.clear" title="清除选中文字的颜色与样式">清除格式</button>
           </div>
         </aside>
@@ -587,7 +599,7 @@
                 </svg>
               </div>
               <div class="about-name">7note</div>
-              <div id="about-version" class="about-version">版本 1.0.2</div>
+              <div id="about-version" class="about-version">版本 1.0.4</div>
               <p class="about-desc" data-i18n="about.tagline">写字，本该如此轻盈。</p>
               <div class="about-actions">
                 <button id="btn-check-updates" class="pill-btn primary" type="button" data-i18n="about.checkUpdate">检查更新</button>

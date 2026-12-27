@@ -301,7 +301,8 @@ final class DocxExporter {
         listContext: ListContext?,
         inQuote: Bool,
         inTableCell: Bool,
-        isHeaderCell: Bool = false
+        isHeaderCell: Bool = false,
+        cellAlign: String? = nil
     ) -> String {
         // Standalone image inside a paragraph renders cleanly without firstLineIndent
         if children.count == 1, (children[0]["type"] as? String) == "image" {
@@ -342,7 +343,14 @@ final class DocxExporter {
             </w:pPr>
             """
         } else if inTableCell {
-            let jc = isHeaderCell ? "<w:jc w:val=\"center\"/>" : "<w:jc w:val=\"left\"/>"
+            let alignVal: String
+            switch cellAlign?.lowercased() {
+            case "center": alignVal = "center"
+            case "right": alignVal = "right"
+            case "left": alignVal = "left"
+            default: alignVal = isHeaderCell ? "center" : "left"
+            }
+            let jc = "<w:jc w:val=\"\(alignVal)\"/>"
             pPr = """
             <w:pPr>
               <w:pStyle w:val="Normal"/>
@@ -429,9 +437,50 @@ final class DocxExporter {
             colCount = max(colCount, count)
         }
 
-        let colWidth = max(600, pageContentWidthTwips / colCount)
-        let colPct = max(200, 5000 / colCount)
-        let gridCols = (0..<colCount).map { _ in "<w:gridCol w:w=\"\(colWidth)\"/>" }.joined()
+        // Compute smart content-proportional column weights (respecting user colwidth if set)
+        var explicitWidths = Array<Double?>(repeating: nil, count: colCount)
+        var textWeights = Array<Double>(repeating: 4.0, count: colCount)
+        for row in rows {
+            let cells = (row["content"] as? [[String: Any]]) ?? []
+            var colIdx = 0
+            for cell in cells {
+                let attrs = (cell["attrs"] as? [String: Any]) ?? [:]
+                let colspan = max(1, (attrs["colspan"] as? Int) ?? 1)
+                if let cw = attrs["colwidth"] as? [Any] {
+                    for (j, wVal) in cw.enumerated() where colIdx + j < colCount {
+                        if let n = wVal as? Double, n > 0 { explicitWidths[colIdx + j] = n }
+                        else if let n = wVal as? Int, n > 0 { explicitWidths[colIdx + j] = Double(n) }
+                    }
+                }
+                if colspan == 1 && colIdx < colCount {
+                    let plain = extractPlainText(from: cell)
+                    let visualLen = visualTextWeight(plain)
+                    textWeights[colIdx] = max(textWeights[colIdx], min(visualLen, 42.0))
+                }
+                colIdx += colspan
+            }
+        }
+
+        let rawWeights: [Double]
+        if explicitWidths.allSatisfy({ $0 != nil }) {
+            rawWeights = explicitWidths.map { max(48.0, $0 ?? 100.0) }
+        } else {
+            rawWeights = textWeights.map { sqrt(max(4.0, $0)) }
+        }
+        let weightSum = max(0.001, rawWeights.reduce(0, +))
+        let minPct = max(450, min(900, 5000 / max(colCount * 2, 1)))
+        var colPcts = rawWeights.map { max(minPct, Int((($0 / weightSum) * 5000.0).rounded())) }
+        let pctTotal = colPcts.reduce(0, +)
+        if pctTotal != 5000, !colPcts.isEmpty {
+            let scale = 5000.0 / Double(pctTotal)
+            colPcts = colPcts.map { max(350, Int((Double($0) * scale).rounded())) }
+            let diff = 5000 - colPcts.reduce(0, +)
+            if let widest = colPcts.indices.max(by: { colPcts[$0] < colPcts[$1] }) {
+                colPcts[widest] += diff
+            }
+        }
+        let colTwips = colPcts.map { max(600, Int((Double($0) / 5000.0 * Double(pageContentWidthTwips)).rounded())) }
+        let gridCols = colTwips.map { "<w:gridCol w:w=\"\($0)\"/>" }.joined()
 
         var rowsXML = ""
         for (rowIdx, row) in rows.enumerated() {
@@ -442,11 +491,18 @@ final class DocxExporter {
                 : "<w:trPr><w:cantSplit/></w:trPr>"
 
             var cellsXML = ""
+            var colCursor = 0
             for cell in cells {
                 let isHeaderCell = (cell["type"] as? String) == "tableHeader" || (rowIdx == 0 && isHeaderRow)
                 let attrs = (cell["attrs"] as? [String: Any]) ?? [:]
                 let colspan = max(1, (attrs["colspan"] as? Int) ?? 1)
-                let cellPct = colPct * colspan
+                let cellAlign = attrs["align"] as? String
+                var cellPct = 0
+                for j in 0..<colspan {
+                    let idx = min(colCursor + j, colPcts.count - 1)
+                    cellPct += colPcts[idx]
+                }
+                colCursor += colspan
                 let gridSpanXML = colspan > 1 ? "<w:gridSpan w:val=\"\(colspan)\"/>" : ""
                 let shdXML = isHeaderCell ? "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"F2F4F7\"/>" : ""
 
@@ -456,7 +512,7 @@ final class DocxExporter {
                     let bType = (blk["type"] as? String) ?? ""
                     if bType == "paragraph" {
                         let inline = (blk["content"] as? [[String: Any]]) ?? []
-                        cellBody.append(renderParagraph(children: inline, listContext: nil, inQuote: false, inTableCell: true, isHeaderCell: isHeaderCell))
+                        cellBody.append(renderParagraph(children: inline, listContext: nil, inQuote: false, inTableCell: true, isHeaderCell: isHeaderCell, cellAlign: cellAlign))
                     } else {
                         cellBody.append(renderBlockNode(blk, listContext: nil))
                     }
@@ -507,6 +563,29 @@ final class DocxExporter {
     }
 
     // MARK: - Inline Node Rendering
+
+    private func extractPlainText(from node: [String: Any]) -> String {
+        if let text = node["text"] as? String { return text }
+        if (node["type"] as? String) == "inlineMath" {
+            let attrs = (node["attrs"] as? [String: Any]) ?? [:]
+            return (attrs["latex"] as? String) ?? "math"
+        }
+        let children = (node["content"] as? [[String: Any]]) ?? []
+        return children.map { extractPlainText(from: $0) }.joined(separator: " ")
+    }
+
+    private func visualTextWeight(_ text: String) -> Double {
+        var score = 0.0
+        for scalar in text.unicodeScalars {
+            // CJK characters occupy ~1.8x ASCII width
+            if (0x4E00...0x9FFF).contains(scalar.value) || (0x3000...0x303F).contains(scalar.value) || (0xFF00...0xFFEF).contains(scalar.value) {
+                score += 1.75
+            } else {
+                score += 1.0
+            }
+        }
+        return max(4.0, score)
+    }
 
     private func renderInlineNodes(_ nodes: [[String: Any]], forceBold: Bool = false, defaultColorHex: String? = nil) -> String {
         var out = ""

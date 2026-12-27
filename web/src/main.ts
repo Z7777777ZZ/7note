@@ -140,6 +140,7 @@ class SevenNoteApp {
   private elFindInput = document.getElementById('find-input') as HTMLInputElement;
   private elFindCount = document.getElementById('find-count')!;
   private elTableBar = document.getElementById('table-bar')!;
+  private elBtnTableResetWidths = document.getElementById('btn-table-reset-widths')!;
   private elStatusDot = document.getElementById('status-dot')!;
   private elStatusPath = document.getElementById('status-path')!;
   private elStatusWords = document.getElementById('status-words')!;
@@ -1630,6 +1631,13 @@ class SevenNoteApp {
   private updateTableBar(): void {
     const show = this.viewMode === 'render' && this.mdEditor.isInTable();
     this.elTableBar.classList.toggle('hidden', !show);
+    if (!show) return;
+
+    const align = this.mdEditor.getActiveColumnAlign() ?? 'left';
+    this.elTableBar.querySelectorAll<HTMLButtonElement>('[data-table-align]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tableAlign === align);
+    });
+    this.elBtnTableResetWidths.classList.toggle('hidden', !this.mdEditor.hasResizedColumns());
   }
 
   // ==================== Event Bindings ====================
@@ -1713,6 +1721,14 @@ class SevenNoteApp {
         }
         this.updateFormatBarState();
       });
+    });
+
+    const insertTblBtn = document.getElementById('btn-panel-insert-table')!;
+    insertTblBtn.addEventListener('mousedown', (e) => e.preventDefault());
+    insertTblBtn.addEventListener('click', () => {
+      if (this.viewMode !== 'render') this.setViewMode('render');
+      this.mdEditor.insertTable();
+      this.updateTableBar();
     });
 
     const clearFmtBtn = document.getElementById('btn-clear-format')!;
@@ -1979,14 +1995,21 @@ class SevenNoteApp {
       btn.addEventListener('mousedown', (e) => e.preventDefault());
       btn.addEventListener('click', () => {
         const cmd = btn.dataset.tableCmd;
-        if (cmd) this.mdEditor.runTableCommand(cmd);
+        if (cmd) {
+          this.mdEditor.runTableCommand(cmd);
+          this.updateTableBar();
+        }
       });
     });
 
-    // Click empty area below prose to focus editor
+    // Click empty area below prose to focus editor (or escape trailing table cleanly)
     this.elEditorScroll.addEventListener('click', (e) => {
       if (e.target === this.elEditorScroll) {
-        this.focusEditor();
+        if (this.viewMode === 'render') {
+          this.mdEditor.ensureTrailingParagraphIfEndingWithTable();
+        } else {
+          this.focusEditor();
+        }
       }
     });
 

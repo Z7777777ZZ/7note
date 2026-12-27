@@ -1108,20 +1108,22 @@ body[data-appearance="dark"] .export-option-badge.docx {
   color: var(--g-text);
 }
 
-/* Contextual Floating Table Pill */
+/* Contextual Floating Table Pill (docked cleanly above statusbar so it never covers headers or preceding headings) */
 .table-bar {
   position: absolute;
-  top: 14px;
+  bottom: 44px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 25;
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 4px 6px;
+  padding: 4px 7px;
   border-radius: 999px;
   background: var(--g-elevated);
+  border: 1px solid var(--g-border-soft);
   box-shadow: var(--g-card-shadow);
+  white-space: nowrap;
 }
 
 .table-bar-btn {
@@ -1130,14 +1132,27 @@ body[data-appearance="dark"] .export-option-badge.docx {
   color: var(--g-text-sec);
   font-size: 11.5px;
   font-weight: 500;
-  padding: 4px 9px;
+  font-family: inherit;
+  padding: 4px 8px;
   border-radius: 999px;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.table-bar-btn.table-bar-icon {
+  padding: 4px 6px;
 }
 
 .table-bar-btn:hover {
   background: var(--g-chrome-hover);
   color: var(--g-text);
+}
+
+.table-bar-btn.active {
+  background: var(--g-pill-active);
+  color: var(--g-pill-active-text);
 }
 
 .table-bar-btn.danger:hover {
@@ -1871,29 +1886,37 @@ body[data-appearance="dark"] .tiptap ul[data-type="taskList"] li > label input[t
 .hljs-title.function_,
 .hljs-function .hljs-title { color: var(--g-syn-fn); }
 
-/* Clean Rounded Tables */
+/* Clean Rounded Tables (border-collapse: separate prevents WebKit stale-border paint glitches when editing cells) */
 .tiptap .tableWrapper {
   overflow-x: auto;
-  margin: 16px 0;
+  margin: 18px 0;
   border: 1px solid var(--g-border);
   border-radius: 14px;
+  background: var(--g-canvas);
 }
 
 .tiptap table {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: 14px;
+  line-height: 1.65;
   table-layout: auto;
+  margin: 0;
 }
 
 .tiptap th,
 .tiptap td {
-  padding: 9px 14px;
+  position: relative;
+  padding: 10px 14px;
   border-bottom: 1px solid var(--g-border-soft);
   border-right: 1px solid var(--g-border-soft);
   text-align: left;
   vertical-align: top;
-  min-width: 80px;
+  min-width: 96px;
+  box-sizing: border-box;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 .tiptap th:last-child,
@@ -1901,7 +1924,8 @@ body[data-appearance="dark"] .tiptap ul[data-type="taskList"] li > label input[t
   border-right: none;
 }
 
-.tiptap tr:last-child td {
+.tiptap tr:last-child td,
+.tiptap tr:last-child th {
   border-bottom: none;
 }
 
@@ -1909,11 +1933,28 @@ body[data-appearance="dark"] .tiptap ul[data-type="taskList"] li > label input[t
   background: var(--g-tbl-hdr);
   color: var(--g-text-sec);
   font-weight: 600;
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 .tiptap th p,
 .tiptap td p {
   margin: 0;
+}
+
+.tiptap th p + p,
+.tiptap td p + p {
+  margin-top: 6px;
+}
+
+.tiptap td code:not(pre code),
+.tiptap th code:not(pre code) {
+  font-size: 12.5px;
+  padding: 1.5px 5.5px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
 
 .tiptap .selectedCell::after {
@@ -1922,11 +1963,22 @@ body[data-appearance="dark"] .tiptap ul[data-type="taskList"] li > label input[t
   inset: 0;
   background: var(--g-find-hl);
   pointer-events: none;
+  z-index: 2;
 }
 
-.tiptap td,
-.tiptap th {
-  position: relative;
+.tiptap .column-resize-handle {
+  position: absolute;
+  right: -2px;
+  top: 0;
+  bottom: -1px;
+  width: 4px;
+  background: color-mix(in srgb, var(--g-accent) 65%, transparent);
+  pointer-events: none;
+  z-index: 10;
+}
+
+.tiptap.resize-cursor {
+  cursor: col-resize;
 }
 
 /* Resizable Images (All 4 edges + 4 corners draggable) */
@@ -3674,6 +3726,43 @@ body[data-appearance="dark"] .ssh-host-tag.connected {
 
 .html-block-preview .html-details-body {
   margin-top: 8px;
+}
+
+.html-block-preview table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 14px;
+  line-height: 1.65;
+  border: 1px solid var(--g-border);
+  border-radius: 12px;
+  overflow: hidden;
+  margin: 8px 0;
+}
+
+.html-block-preview th,
+.html-block-preview td {
+  padding: 9px 13px;
+  border-bottom: 1px solid var(--g-border-soft);
+  border-right: 1px solid var(--g-border-soft);
+  vertical-align: top;
+  overflow-wrap: break-word;
+}
+
+.html-block-preview th:last-child,
+.html-block-preview td:last-child {
+  border-right: none;
+}
+
+.html-block-preview tr:last-child td,
+.html-block-preview tr:last-child th {
+  border-bottom: none;
+}
+
+.html-block-preview th {
+  background: var(--g-tbl-hdr);
+  color: var(--g-text-sec);
+  font-weight: 600;
 }
 
 .html-block-comment,

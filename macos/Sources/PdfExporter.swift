@@ -172,7 +172,31 @@ final class PdfExporter: NSObject, WKNavigationDelegate {
             }
 
             const rows = Array.from(tbody.rows);
-            const colgroup = tableEl.querySelector('colgroup');
+            // Measure natural proportional column widths before splitting across pages so columns aren't forced equal width
+            let measuredColgroup = null;
+            const probe = tableEl.cloneNode(true);
+            probe.style.tableLayout = 'auto';
+            probe.style.width = '100%';
+            probe.style.minWidth = '';
+            probe.querySelectorAll('col').forEach(c => {
+              if (!c.style.width) c.style.minWidth = '';
+            });
+            page.appendChild(probe);
+            const firstRow = probe.querySelector('thead tr') || probe.querySelector('tbody tr');
+            if (firstRow && firstRow.cells.length > 0) {
+              const totalW = Math.max(1, probe.getBoundingClientRect().width);
+              const cg = document.createElement('colgroup');
+              for (const cell of Array.from(firstRow.cells)) {
+                const col = document.createElement('col');
+                const pct = Math.max(8, (cell.getBoundingClientRect().width / totalW) * 100);
+                col.style.width = pct.toFixed(2) + '%';
+                cg.appendChild(col);
+              }
+              measuredColgroup = cg;
+            }
+            probe.remove();
+
+            const colgroup = measuredColgroup || tableEl.querySelector('colgroup');
 
             const makeTableShell = (isContinuation) => {
               const t = document.createElement('table');
@@ -449,11 +473,15 @@ final class PdfExporter: NSObject, WKNavigationDelegate {
             border: 1px solid #DFE3E8;
             text-align: left;
             vertical-align: top;
+            overflow-wrap: break-word;
+            word-break: break-word;
             break-inside: avoid;
             page-break-inside: avoid;
           }
-          th { background: #F0F4F9; color: #444746; font-weight: 600; }
+          th { background: #F0F4F9; color: #444746; font-weight: 600; word-break: keep-all; }
           th p, td p { margin: 0; }
+          th p + p, td p + p { margin-top: 4px; }
+          td code:not(pre code), th code:not(pre code) { overflow-wrap: anywhere; word-break: break-word; }
 
           /* Images */
           .image-node { margin: 12px 0; break-inside: avoid; page-break-inside: avoid; }

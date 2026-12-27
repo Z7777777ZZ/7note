@@ -39,13 +39,15 @@ jobs:
           cp "$DMG_FILE" "$LATEST_DMG"
           SHA256=$(shasum -a 256 "$ZIP_FILE" | awk '{print $1}')
           PUBDATE=$(date -u +"%Y-%m-%d")
-          python3 - "$VERSION" "$PUBDATE" "$SHA256" "$LATEST_JSON" <<'PY'
+          TAG_NOTES="$(git tag -l --format='%(contents)' "v${VERSION}" | sed '/^[[:space:]]*$/d' || true)"
+          python3 - "$VERSION" "$PUBDATE" "$SHA256" "$LATEST_JSON" "$TAG_NOTES" <<'PY'
           import json, sys
-          ver, pub, sha, out = sys.argv[1:5]
+          ver, pub, sha, out, tag_notes = sys.argv[1:6]
+          notes = tag_notes.strip() if tag_notes.strip() else f"7note v{ver} (macOS Universal · Apple Silicon & Intel)\n- 体验优化与稳定性提升"
           data = {
               "version": ver,
               "pubDate": pub,
-              "notes": f"7note v{ver} (macOS Universal · Apple Silicon & Intel)\n- 零限流检查更新与一键升级\n- 体验优化与稳定性提升",
+              "notes": notes,
               "url": f"https://github.com/Z7777777ZZ/7note/releases/download/v{ver}/7note-v{ver}-universal.zip",
               "htmlUrl": f"https://github.com/Z7777777ZZ/7note/releases/tag/v{ver}",
               "sha256": sha,

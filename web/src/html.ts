@@ -271,6 +271,11 @@ export const HtmlBlock = Node.create({
     const raw = String((token as { html?: string; raw?: string; text?: string }).html ?? token.raw ?? token.text ?? '').trim();
     if (!raw) return [];
 
+    // Preserve inline <br> / <br/> (especially inside Markdown table cells!) as real hardBreak nodes
+    if (/^<br\s*\/?>$/i.test(raw)) {
+      return { type: 'hardBreak' };
+    }
+
     // Let standalone <img ... /> fall through to GeminiImage (8-direction drag-resize)
     if (STANDALONE_IMG_RE.test(raw)) return [];
 
